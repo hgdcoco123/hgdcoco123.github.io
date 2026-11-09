@@ -1,0 +1,501 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>A2A 技术文档导读 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="这套文档的组织方式可以压成一句话：沿着”一个请求在项目里的运行路径”读，而不是按目录罗列文件。 理由很实际——A2A 的代码分成两层，只看目录看不出谁调用谁： 12a2a&#x2F;                     库：模型 + JSON-RPC + HTTP 客户端 + TaskManager + TaskStore-agent-communication&#x2F;    示例：HTTP 服务器 + 注册">
+<meta property="og:type" content="article">
+<meta property="og:title" content="A2A 技术文档导读">
+<meta property="og:url" content="http://example.com/a2a/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="这套文档的组织方式可以压成一句话：沿着”一个请求在项目里的运行路径”读，而不是按目录罗列文件。 理由很实际——A2A 的代码分成两层，只看目录看不出谁调用谁： 12a2a&#x2F;                     库：模型 + JSON-RPC + HTTP 客户端 + TaskManager + TaskStore-agent-communication&#x2F;    示例：HTTP 服务器 + 注册">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T02:18:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:50.463Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="A2A">
+<meta property="article:tag" content="源码分析">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "A2A 技术文档导读",
+  "url": "http://example.com/a2a/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T02:18:00.000Z",
+  "dateModified": "2026-11-09T04:02:50.463Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/a2a/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'A2A 技术文档导读',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">A2A 技术文档导读</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">A2A 技术文档导读</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:50.463Z" title="Updated 2026-11-09 12:02:50">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/A2A/">A2A</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p>这套文档的组织方式可以压成一句话：<strong>沿着”一个请求在项目里的运行路径”读，而不是按目录罗列文件。</strong></p>
+<p>理由很实际——A2A 的代码分成两层，只看目录看不出谁调用谁：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">a2a/                     库：模型 + JSON-RPC + HTTP 客户端 + TaskManager + TaskStore</span><br><span class="line">-agent-communication/    示例：HTTP 服务器 + 注册中心 + Redis + Qwen + 编排逻辑</span><br></pre></td></tr></table></figure>
+
+<p><strong>两者不在一个 CMake 目标里，也不共享依赖</strong>（库只要 CURL，示例还要 gRPC&#x2F;hiredis）。所以文档也按这两条线分，而不是混在一起讲。</p>
+<hr>
+<h2 id="一、先分清两条主线"><a href="#一、先分清两条主线" class="headerlink" title="一、先分清两条主线"></a>一、先分清两条主线</h2><table>
+<thead>
+<tr>
+<th>主线</th>
+<th>源码位置</th>
+<th>提供什么</th>
+<th>文档</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>协议库</strong></td>
+<td><code>a2a/</code></td>
+<td>数据模型、JSON-RPC 信封、HTTP 客户端、任务管理、存储接口</td>
+<td>01–11</td>
+</tr>
+<tr>
+<td><strong>示例应用</strong></td>
+<td><code>-agent-communication/examples/</code>、<code>orchestrator/</code>、<code>registry/</code></td>
+<td>HTTP 服务器、注册中心、Redis、Qwen、编排</td>
+<td>12–15</td>
+</tr>
+<tr>
+<td><strong>构建</strong></td>
+<td>各处 <code>CMakeLists.txt</code></td>
+<td>三层拼装：根工程 → 库 → 示例</td>
+<td>16</td>
+</tr>
+</tbody></table>
+<p>一个反复出现的误解：**”库”里没有 HTTP 服务器**。<code>a2a</code> 只给了 <code>TaskManager</code> 和 <code>ITaskStore</code>，服务端由示例自己用 POSIX socket 写（见第 12 篇）。所以”发一个请求给 A2A 服务”这种事，必须先把示例里那套 handler 跑起来。</p>
+<hr>
+<h2 id="二、建议阅读顺序（三圈）"><a href="#二、建议阅读顺序（三圈）" class="headerlink" title="二、建议阅读顺序（三圈）"></a>二、建议阅读顺序（三圈）</h2><h3 id="第一圈：先跑通一次请求（读-2-篇）"><a href="#第一圈：先跑通一次请求（读-2-篇）" class="headerlink" title="第一圈：先跑通一次请求（读 2 篇）"></a>第一圈：先跑通一次请求（读 2 篇）</h3><table>
+<thead>
+<tr>
+<th>顺序</th>
+<th>文档</th>
+<th>读完能回答</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><a href="/a2a/00-overview/">一次请求贯穿各模块</a></td>
+<td>一次 <code>message/send</code> 到底穿过哪 6 站？每站谁负责？</td>
+</tr>
+<tr>
+<td>②</td>
+<td><a href="/a2a/16-cmake/">CMake 构建</a></td>
+<td>这些文件怎么变成一个可执行程序？库和示例的依赖边界在哪？</td>
+</tr>
+</tbody></table>
+<p>第一圈的目标是<strong>建立地图</strong>：知道 <code>A2AClient</code> 在上面、<code>TaskManager</code> 在下面、中间夹着 <code>HttpClient</code> 和 JSON-RPC 信封。</p>
+<h3 id="第二圈：按数据流拆每一层（读-9-篇）"><a href="#第二圈：按数据流拆每一层（读-9-篇）" class="headerlink" title="第二圈：按数据流拆每一层（读 9 篇）"></a>第二圈：按数据流拆每一层（读 9 篇）</h3><p>从”最里层的数据结构”往”最外层的传输”读，正好是请求经过的顺序反过来的：</p>
+<table>
+<thead>
+<tr>
+<th>顺序</th>
+<th>文档</th>
+<th>一句话</th>
+<th>读完能回答</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>③</td>
+<td><a href="/a2a/01-types/">基础类型与错误处理</a></td>
+<td>全库共用的 typedef 和错误码</td>
+<td><code>ErrorCode</code> 的数值是谁定的？<code>A2AException</code> 里装了什么？</td>
+</tr>
+<tr>
+<td>④</td>
+<td><a href="/a2a/04-part/">Part</a></td>
+<td>内容的原子单位</td>
+<td>text &#x2F; file &#x2F; data 三种 Part 怎么在 JSON 里区分？</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td><a href="/a2a/05-agent-message/">AgentMessage</a></td>
+<td>一条消息 &#x3D; 若干 Part</td>
+<td>为什么 <code>parts</code> 用 <code>unique_ptr</code>？复制构造怎么实现？</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><a href="/a2a/08-params/">请求参数</a></td>
+<td>消息外面再包一层</td>
+<td><code>historyLength</code> 谁读？三个 Params 兄弟各管什么？</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td><a href="/a2a/02-jsonrpc/">JSON-RPC</a></td>
+<td>再加信封</td>
+<td><code>params</code> 为什么存成字符串、发出去时又要 parse？</td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><a href="/a2a/03-http-client/">HTTP 与 SSE 客户端</a></td>
+<td>真正发字节的地方</td>
+<td>libcurl 怎么用？SSE 分帧为什么要在 UTF-8 边界处理？</td>
+</tr>
+<tr>
+<td>⑨</td>
+<td><a href="/a2a/09-client-card/">A2AClient 与名片发现</a></td>
+<td>面向业务的封装</td>
+<td>五个方法里哪两个绕过了检查？为什么没有重试？</td>
+</tr>
+<tr>
+<td>⑩</td>
+<td><a href="/a2a/06-agent-card/">AgentCard</a></td>
+<td>能力声明</td>
+<td><code>.well-known/agent-card.json</code> 里有什么？链式构建怎么实现的？</td>
+</tr>
+<tr>
+<td>⑪</td>
+<td><a href="/a2a/07-task-artifact/">任务状态与产物</a></td>
+<td>任务模型</td>
+<td>状态枚举有哪些？终态怎么判断？Artifact 怎么挂到 Task 上？</td>
+</tr>
+</tbody></table>
+<h3 id="第三圈：服务端与周边（读-5-篇）"><a href="#第三圈：服务端与周边（读-5-篇）" class="headerlink" title="第三圈：服务端与周边（读 5 篇）"></a>第三圈：服务端与周边（读 5 篇）</h3><table>
+<thead>
+<tr>
+<th>顺序</th>
+<th>文档</th>
+<th>一句话</th>
+<th>读完能回答</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>⑫</td>
+<td><a href="/a2a/10-task-store/">任务存储</a></td>
+<td>接口 + 内存实现</td>
+<td>八个纯虚函数的契约分别是什么？内存实现的锁够不够？</td>
+</tr>
+<tr>
+<td>⑬</td>
+<td><a href="/a2a/11-task-manager/">TaskManager</a></td>
+<td>业务回调的挂载点</td>
+<td>为什么必须设 <code>on_message_received</code>？带 taskId 时它做了什么？</td>
+</tr>
+<tr>
+<td>⑭</td>
+<td><a href="/a2a/12-http-server/">HTTP 服务示例</a></td>
+<td>手写 socket 服务器</td>
+<td>每连接一线程怎么撑住并发？SSE 输出的内容格式是什么？</td>
+</tr>
+<tr>
+<td>⑮</td>
+<td><a href="/a2a/13-registry/">注册中心与发现</a></td>
+<td>谁在哪、能干什么</td>
+<td>注册、心跳、按 tag 选择分别怎么实现？</td>
+</tr>
+<tr>
+<td>⑯</td>
+<td><a href="/a2a/14-redis/">Redis 任务存储</a></td>
+<td>跨进程共享状态</td>
+<td>键怎么设计？为什么历史”写进去了却读不出来”？</td>
+</tr>
+<tr>
+<td>⑰</td>
+<td><a href="/a2a/15-qwen/">Qwen 模型调用</a></td>
+<td>Agent 内部调模型</td>
+<td>DashScope 报文长什么样？为什么意图分类用子串匹配？</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="三、按问题查"><a href="#三、按问题查" class="headerlink" title="三、按问题查"></a>三、按问题查</h2><p>不想按顺序读时，用这张表定位：</p>
+<table>
+<thead>
+<tr>
+<th>我想搞清楚</th>
+<th>去哪篇</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>一次调用的完整链路</td>
+<td><a href="/a2a/00-overview/">00</a></td>
+</tr>
+<tr>
+<td><code>jsonrpc</code> &#x2F; <code>id</code> &#x2F; <code>method</code> &#x2F; <code>params</code> 谁加的</td>
+<td><a href="/a2a/02-jsonrpc/">02</a></td>
+</tr>
+<tr>
+<td>为什么 <code>params</code> 是字符串而不是对象</td>
+<td><a href="/a2a/02-jsonrpc/">02</a></td>
+</tr>
+<tr>
+<td>请求 id 是怎么生成的，会不会撞</td>
+<td><a href="/a2a/00-overview/">00</a>、<a href="/a2a/09-client-card/">09</a></td>
+</tr>
+<tr>
+<td>返回的 result 怎么判断是 Task 还是 Message</td>
+<td><a href="/a2a/09-client-card/">09</a></td>
+</tr>
+<tr>
+<td>消息里的 <code>parts</code> 怎么序列化</td>
+<td><a href="/a2a/04-part/">04</a>、<a href="/a2a/05-agent-message/">05</a></td>
+</tr>
+<tr>
+<td>Part 的三种类型怎么区分</td>
+<td><a href="/a2a/04-part/">04</a></td>
+</tr>
+<tr>
+<td>为什么消息要深拷贝、<code>unique_ptr</code> 怎么处理</td>
+<td><a href="/a2a/05-agent-message/">05</a></td>
+</tr>
+<tr>
+<td>AgentCard 里的 skills &#x2F; capabilities 字段</td>
+<td><a href="/a2a/06-agent-card/">06</a></td>
+</tr>
+<tr>
+<td>任务状态机、终态判断、取消限制</td>
+<td><a href="/a2a/07-task-artifact/">07</a>、<a href="/a2a/11-task-manager/">11</a></td>
+</tr>
+<tr>
+<td><code>historyLength</code> 到底谁在用</td>
+<td><a href="/a2a/08-params/">08</a></td>
+</tr>
+<tr>
+<td>SSE 流为什么会在中文字符中间断开</td>
+<td><a href="/a2a/03-http-client/">03</a></td>
+</tr>
+<tr>
+<td>超时、重试、错误码怎么传到上层</td>
+<td><a href="/a2a/03-http-client/">03</a>、<a href="/a2a/01-types/">01</a></td>
+</tr>
+<tr>
+<td>服务端为什么没有用现成的 HTTP 库</td>
+<td><a href="/a2a/12-http-server/">12</a></td>
+</tr>
+<tr>
+<td>注册中心怎么知道 Agent 还活着</td>
+<td><a href="/a2a/13-registry/">13</a></td>
+</tr>
+<tr>
+<td>多进程怎么共享任务状态</td>
+<td><a href="/a2a/14-redis/">14</a></td>
+</tr>
+<tr>
+<td>模型返回的东西怎么变成路由决策</td>
+<td><a href="/a2a/15-qwen/">15</a>、<a href="/a2a/00-overview/">00</a></td>
+</tr>
+<tr>
+<td>只想编一个模块，依赖哪些库</td>
+<td><a href="/a2a/16-cmake/">16</a></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="四、文档与源码的对应"><a href="#四、文档与源码的对应" class="headerlink" title="四、文档与源码的对应"></a>四、文档与源码的对应</h2><table>
+<thead>
+<tr>
+<th>文档</th>
+<th>主要源码</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>00</td>
+<td>跨全部模块</td>
+</tr>
+<tr>
+<td>01</td>
+<td><code>core/types.hpp</code>、<code>core/error_code.hpp</code>、<code>core/exception.hpp</code></td>
+</tr>
+<tr>
+<td>02</td>
+<td><code>core/jsonrpc_request.*</code>、<code>core/jsonrpc_response.*</code>、<code>core/a2a_methods.hpp</code></td>
+</tr>
+<tr>
+<td>03</td>
+<td><code>core/http_client.*</code></td>
+</tr>
+<tr>
+<td>04</td>
+<td><code>models/message_part.*</code></td>
+</tr>
+<tr>
+<td>05</td>
+<td><code>models/agent_message.*</code></td>
+</tr>
+<tr>
+<td>06</td>
+<td><code>models/agent_card.*</code></td>
+</tr>
+<tr>
+<td>07</td>
+<td><code>models/task_status.*</code>、<code>models/agent_task.*</code>、<code>models/artifact.*</code></td>
+</tr>
+<tr>
+<td>08</td>
+<td><code>models/message_send_params.*</code>、<code>core/types.hpp</code></td>
+</tr>
+<tr>
+<td>09</td>
+<td><code>client/a2a_client.*</code>、<code>client/card_resolver.*</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>server/task_store.hpp</code>、<code>server/memory_task_store.*</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>server/task_manager.*</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>include/a2a/examples/http_server.hpp</code> + <code>examples/ai_orchestrator/*</code></td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>examples/agent_registry.hpp</code>、<code>examples/registry_client.hpp</code></td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>examples/redis_task_store.*</code></td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>examples/qwen_client.hpp</code></td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>a2a/CMakeLists.txt</code>、根 <code>CMakeLists.txt</code>、<code>examples/*/CMakeLists.txt</code></td>
+</tr>
+</tbody></table>
+<p>所有路径相对 <code>D:/cpp_project/-agent-communication/</code>。</p>
+<hr>
+<h2 id="五、几个贯穿全篇的约定"><a href="#五、几个贯穿全篇的约定" class="headerlink" title="五、几个贯穿全篇的约定"></a>五、几个贯穿全篇的约定</h2><p><strong>① 每篇都有”索引”表</strong>：文件:行号 → 内容。行号取自当前快照，源码改动后可能偏移，以函数名为准。</p>
+<p><strong>② 描述的是当前实现，不是应然设计</strong>。遇到缺陷会单列一节（”已知问题”），但先讲清它在做什么，再讲哪里不够。</p>
+<p><strong>③ “库”和”示例”严格分开</strong>。凡是在 <code>examples/</code> 里的东西，都不属于 <code>a2a</code> 库——<code>RedisTaskStore</code>、<code>HttpServer</code>、<code>QwenClient</code>、注册中心都是示例。</p>
+<p><strong>④ JSON 的两个形态要分清</strong>：<code>std::string</code>（已序列化的文本）与 <code>json</code> 对象（结构化）。这份代码里两者频繁互转，是很多困惑的根源。</p>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>一句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">先看一次请求怎么走完（00），再按数据流拆每一层（01–11），</span><br><span class="line">最后看服务端怎么把它接起来（12–16）。</span><br></pre></td></tr></table></figure>
+
+<p>三圈读完，你应该能回答：<strong>客户端一行 <code>send_message</code>，是怎么变成服务端某个回调里的一次 <code>AgentMessage</code> 的？</strong> 这条链路贯穿了全部 17 篇。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/a2a/">http://example.com/a2a/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/A2A/">A2A</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related full-width" href="/a2a/16-cmake/" title="A2A：CMake 构建"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">A2A：CMake 构建</div></div><div class="info-2"><div class="info-item-1">A2A 工程的构建可以压成一句话：三层拼装——根工程选语言与依赖，a2a 库编自己的 15 个 .cpp，examples 再把库、Redis、MCP 拼成可执行文件。 三层各自只关心一件事： 123① 根工程        决定 C++ 标准、发现 gRPC/protobuf/jsoncpp/GTest、串起 12 个子目录② a2a 库        把 15 个 cpp 编成 liba2a.a，并声明&quot;用我的人要用 CURL 和 Threads&quot;③ examples      把 liba2a + hiredis + MCP + proto 组合成 4 个可执行程序  读构建脚本最容易犯的错，是把命令当清单背。真正该问的是**”谁需要谁”**：配置成功、库编成功、示例链接成功，是三个不同的里程碑。  一、三个时刻和所有 CMake 工程一样，要区分清楚每个动作发生在哪一时段：    时刻 谁在跑 发生什么 本工程里的例子    配置期 CMake 找依赖、登记目标、生成头文件 find_package(CURL)、pkg_check_modules(GR...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/a2a/02-jsonrpc/" title="A2A：JSON-RPC 请求与响应"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：JSON-RPC 请求与响应</div></div><div class="info-2"><div class="info-item-1">JsonRpcRequest &#x2F; JsonRpcResponse 的职责可以压成一句话：给业务数据套一层”协议信封”，再原样拆开。 它们只做三件事： 123① 加壳：payload → &#123;jsonrpc, id, method, params&#125; / &#123;jsonrpc, id, result | error&#125;② 拆壳：文本 → 结构体字段（同时把 params/result 存回字符串）③ 兜错：任何 json 异常都翻译成 A2AException  **两个类都是”傻瓜信封”**：不知道 message/send 是什么意思，不知道 result 里装的是 Task 还是 Message。它们只保证”信封的形状对”。  一、它们在链路里的位置12345678910111213141516171819202122MessageSendParams（业务数据）     │ params.to_json()  → 一段 JSON 文本     ▼┌─────────────────────────┐│   JsonRpcRequest...</div></div></div></a><a class="pagination-related" href="/a2a/11-task-manager/" title="A2A：TaskManager"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：TaskManager</div></div><div class="info-2"><div class="info-item-1">TaskManager 是个壳：自己不解析 HTTP、不开线程、不算业务；它只做两件事——把任务生命周期动作转发给 ITaskStore，在动作前后按顺序敲响用户登记的回调。  ① 结构用 PIMPL：头文件里只有 class Impl; std::unique_ptr&lt;Impl&gt; impl_;，实现细节全在 .cpp。 ② 五个回调全是 std::function，不设队列、不建线程。谁调 send_message，业务就在谁的线程里跑。 ③ 六个任务入口各自独立，send_message 不会自动 create_task，return_artifact 不会自动写 Completed，update_status 里有个 msg_text 从头到尾没被赋过值。   一、PIMPL：头文件里为什么只有一个指针1234// include/a2a/server/task_manager.hpp:152private:    class Impl;    std::unique_ptr&lt;Impl&gt; impl_;  12345678910111213141516...</div></div></div></a><a class="pagination-related" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：Qwen 模型调用</div></div><div class="info-2"><div class="info-item-1">QwenClient 的职责可以压成一句话：把一次”系统提示 + 用户问题”变成一次同步 HTTP POST，再从返回的 JSON 里抠出那个 content 字符串。 它只做三件事： 123① 组包：两个字符串 → DashScope 的 &#123;model, input.messages, parameters&#125;② 发送：libcurl 一次 POST，Bearer 认证，30 秒总超时③ 拆包：output.choices[0].message.content → std::string  它不持有对话历史、不知道 contextId、不做重试、不做流式。 这些全在上层业务（orchestrator）里。  一、它在整个项目里的位置123456789101112131415161718orchestrator_main.cpp / math_agent_main.cpp      │      │  analyze_intent(text)                      ← 业务：判断该路由给谁      │      qwen_client_.c...</div></div></div></a><a class="pagination-related" href="/a2a/09-client-card/" title="A2A：A2AClient 与名片发现"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：A2AClient 与名片发现</div></div><div class="info-2"><div class="info-item-1">A2AClient 是个没有校验、没有重试、没有状态的薄壳：序列化参数 → 套 JSON-RPC 信封 → 阻塞 POST → 把结果硬塞回模型。A2ACardResolver 更薄：一次 GET，一次 from_json。 ① 五条路径分两类 —— send_message&#x2F;get_task&#x2F;cancel_task 走公共内核 send_rpc_request（有 HTTP 状态与 RPC error 检查）；send_message_streaming&#x2F;subscribe_to_task 直接调 post_stream，两条检查全部绕过。 ② 返回类型靠字符串搜索判 —— result_json.find(&quot;\&quot;status\&quot;:&quot;)。注释写”check kind or status”，代码只用了 status。 ③ 没有任何一处把响应 id 与请求 id 对起来 —— 串了线的响应会被当成自己的结果。  一、两条互不相通的通路1234567891011121314              已知地址（配置...</div></div></div></a><a class="pagination-related" href="/a2a/06-agent-card/" title="A2A：AgentCard"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：AgentCard</div></div><div class="info-2"><div class="info-item-1">AgentCard 的职责可以压成一句话：把”我是谁、我在哪、我会什么”打包成一段 JSON 字符串，顺便能从对方给的字符串里抠回几个字段。 它自己不做发现、不发请求，只做三件事： 123① 声明：能力标志 + 技能列表 + 接口 URL       → AgentCapabilities / AgentSkill / AgentProvider② 输出：按固定字段顺序拼成 JSON 文本         → AgentCard::to_json③ 恢复：用 find + 括号计数从文本抠字段       → AgentCard::from_json  围绕这三件事，它有 四个类型、一个手写序列化器、一套链式构建 API。理解 AgentCard 就是理解这三样东西怎么互相咬合。  一、它在整个 A2A 里的位置1234567891011      你的服务端                           对方客户端┌───────────────────┐              ┌────────────────────┐│  AgentCard::create│  ...</div></div></div></a><a class="pagination-related" href="/a2a/16-cmake/" title="A2A：CMake 构建"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：CMake 构建</div></div><div class="info-2"><div class="info-item-1">A2A 工程的构建可以压成一句话：三层拼装——根工程选语言与依赖，a2a 库编自己的 15 个 .cpp，examples 再把库、Redis、MCP 拼成可执行文件。 三层各自只关心一件事： 123① 根工程        决定 C++ 标准、发现 gRPC/protobuf/jsoncpp/GTest、串起 12 个子目录② a2a 库        把 15 个 cpp 编成 liba2a.a，并声明&quot;用我的人要用 CURL 和 Threads&quot;③ examples      把 liba2a + hiredis + MCP + proto 组合成 4 个可执行程序  读构建脚本最容易犯的错，是把命令当清单背。真正该问的是**”谁需要谁”**：配置成功、库编成功、示例链接成功，是三个不同的里程碑。  一、三个时刻和所有 CMake 工程一样，要区分清楚每个动作发生在哪一时段：    时刻 谁在跑 发生什么 本工程里的例子    配置期 CMake 找依赖、登记目标、生成头文件 find_package(CURL)、pkg_check_modules(GR...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E5%88%86%E6%B8%85%E4%B8%A4%E6%9D%A1%E4%B8%BB%E7%BA%BF"><span class="toc-number">1.</span> <span class="toc-text">一、先分清两条主线</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E5%BB%BA%E8%AE%AE%E9%98%85%E8%AF%BB%E9%A1%BA%E5%BA%8F%EF%BC%88%E4%B8%89%E5%9C%88%EF%BC%89"><span class="toc-number">2.</span> <span class="toc-text">二、建议阅读顺序（三圈）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AC%AC%E4%B8%80%E5%9C%88%EF%BC%9A%E5%85%88%E8%B7%91%E9%80%9A%E4%B8%80%E6%AC%A1%E8%AF%B7%E6%B1%82%EF%BC%88%E8%AF%BB-2-%E7%AF%87%EF%BC%89"><span class="toc-number">2.1.</span> <span class="toc-text">第一圈：先跑通一次请求（读 2 篇）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AC%AC%E4%BA%8C%E5%9C%88%EF%BC%9A%E6%8C%89%E6%95%B0%E6%8D%AE%E6%B5%81%E6%8B%86%E6%AF%8F%E4%B8%80%E5%B1%82%EF%BC%88%E8%AF%BB-9-%E7%AF%87%EF%BC%89"><span class="toc-number">2.2.</span> <span class="toc-text">第二圈：按数据流拆每一层（读 9 篇）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AC%AC%E4%B8%89%E5%9C%88%EF%BC%9A%E6%9C%8D%E5%8A%A1%E7%AB%AF%E4%B8%8E%E5%91%A8%E8%BE%B9%EF%BC%88%E8%AF%BB-5-%E7%AF%87%EF%BC%89"><span class="toc-number">2.3.</span> <span class="toc-text">第三圈：服务端与周边（读 5 篇）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%8C%89%E9%97%AE%E9%A2%98%E6%9F%A5"><span class="toc-number">3.</span> <span class="toc-text">三、按问题查</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E6%96%87%E6%A1%A3%E4%B8%8E%E6%BA%90%E7%A0%81%E7%9A%84%E5%AF%B9%E5%BA%94"><span class="toc-number">4.</span> <span class="toc-text">四、文档与源码的对应</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E5%87%A0%E4%B8%AA%E8%B4%AF%E7%A9%BF%E5%85%A8%E7%AF%87%E7%9A%84%E7%BA%A6%E5%AE%9A"><span class="toc-number">5.</span> <span class="toc-text">五、几个贯穿全篇的约定</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">6.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

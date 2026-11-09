@@ -1,0 +1,427 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>A2A：JSON-RPC 请求与响应 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="JsonRpcRequest &#x2F; JsonRpcResponse 的职责可以压成一句话：给业务数据套一层”协议信封”，再原样拆开。 它们只做三件事： 123① 加壳：payload → &#123;jsonrpc, id, method, params&#125; &#x2F; &#123;jsonrpc, id, result | error&#125;② 拆壳：文本 → 结构体字段（同时把 p">
+<meta property="og:type" content="article">
+<meta property="og:title" content="A2A：JSON-RPC 请求与响应">
+<meta property="og:url" content="http://example.com/a2a/02-jsonrpc/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="JsonRpcRequest &#x2F; JsonRpcResponse 的职责可以压成一句话：给业务数据套一层”协议信封”，再原样拆开。 它们只做三件事： 123① 加壳：payload → &#123;jsonrpc, id, method, params&#125; &#x2F; &#123;jsonrpc, id, result | error&#125;② 拆壳：文本 → 结构体字段（同时把 p">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:33:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.954Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="A2A">
+<meta property="article:tag" content="源码分析">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "A2A：JSON-RPC 请求与响应",
+  "url": "http://example.com/a2a/02-jsonrpc/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:33:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.954Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/a2a/02-jsonrpc/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'A2A：JSON-RPC 请求与响应',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">A2A：JSON-RPC 请求与响应</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">A2A：JSON-RPC 请求与响应</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:33:00.000Z" title="Created 2026-11-09 09:33:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.954Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/A2A/">A2A</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>JsonRpcRequest</code> &#x2F; <code>JsonRpcResponse</code> 的职责可以压成一句话：<strong>给业务数据套一层”协议信封”，再原样拆开。</strong></p>
+<p>它们只做三件事：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">① 加壳：payload → &#123;jsonrpc, id, method, params&#125; / &#123;jsonrpc, id, result | error&#125;</span><br><span class="line">② 拆壳：文本 → 结构体字段（同时把 params/result 存回字符串）</span><br><span class="line">③ 兜错：任何 json 异常都翻译成 A2AException</span><br></pre></td></tr></table></figure>
+
+<p>**两个类都是”傻瓜信封”**：不知道 <code>message/send</code> 是什么意思，不知道 <code>result</code> 里装的是 Task 还是 Message。它们只保证”信封的形状对”。</p>
+<hr>
+<h2 id="一、它们在链路里的位置"><a href="#一、它们在链路里的位置" class="headerlink" title="一、它们在链路里的位置"></a>一、它们在链路里的位置</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line">MessageSendParams（业务数据）</span><br><span class="line">     │ params.to_json()  → 一段 JSON 文本</span><br><span class="line">     ▼</span><br><span class="line">┌─────────────────────────┐</span><br><span class="line">│   JsonRpcRequest        │  加 jsonrpc / id / method</span><br><span class="line">│   to_json()             │  ← 关键：params_json_ 要 parse 一次</span><br><span class="line">└───────────┬─────────────┘</span><br><span class="line">            │ 完整请求文本</span><br><span class="line">            ▼</span><br><span class="line">       HttpClient::post  ──► 服务端 ──► 业务 ──► A2AResponse</span><br><span class="line">                                                 │ to_json()</span><br><span class="line">                                                 ▼</span><br><span class="line">┌─────────────────────────┐</span><br><span class="line">│   JsonRpcResponse       │  加 jsonrpc / id / result 或 error</span><br><span class="line">│   to_json()             │</span><br><span class="line">└─────────────────────────┘</span><br><span class="line">            │</span><br><span class="line">            ▼</span><br><span class="line">     客户端 JsonRpcResponse::from_json</span><br><span class="line">            │ result_json() 仍是文本</span><br><span class="line">            ▼</span><br><span class="line">     A2AClient 再判 Task/Message</span><br></pre></td></tr></table></figure>
+
+<p><strong>注意最后一步</strong>：<code>from_json</code> 之后 <code>result</code> 仍然是<strong>字符串</strong>，业务层还要再解析一次。这个”字符串进、字符串出”的设计贯穿全部四层（Part → Message → Params → 信封）。</p>
+<hr>
+<h2 id="二、JsonRpcRequest-的成员"><a href="#二、JsonRpcRequest-的成员" class="headerlink" title="二、JsonRpcRequest 的成员"></a>二、<code>JsonRpcRequest</code> 的成员</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">JsonRpcRequest</span> &#123;</span><br><span class="line">    std::string jsonrpc_ = <span class="string">&quot;2.0&quot;</span>;</span><br><span class="line">    std::string id_;</span><br><span class="line">    std::string method_;</span><br><span class="line">    std::string params_json_ = <span class="string">&quot;&#123;&#125;&quot;</span>;     <span class="comment">// ← 文本，不是 json 对象</span></span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p>四个字段全是 <code>std::string</code>，<code>jsonrpc_</code> 直接给了默认值 <code>&quot;2.0&quot;</code>——<strong>协议版本没法改</strong>，也不需要改。</p>
+<p><code>params_json_</code> 的默认值是 <code>&quot;&#123;&#125;&quot;</code>（一个空对象的文本），不是空串。这个细节在 <code>to_json</code> 里被用到：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (!params_json_.<span class="built_in">empty</span>() &amp;&amp; params_json_ != <span class="string">&quot;&#123;&#125;&quot;</span>) &#123;</span><br><span class="line">    j[<span class="string">&quot;params&quot;</span>] = json::<span class="built_in">parse</span>(params_json_);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>也就是说：<strong>参数为空时，请求里根本不出现 <code>params</code> 字段</strong>，而不是发一个 <code>&quot;params&quot;: &#123;&#125;</code>。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">params_json_ = &quot;&#123;&#125;&quot;        →  &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;1&quot;,&quot;method&quot;:&quot;ping&quot;&#125;</span><br><span class="line">params_json_ = &quot;&#123;\&quot;a\&quot;:1&#125;&quot; →  &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;1&quot;,&quot;method&quot;:&quot;m&quot;,&quot;params&quot;:&#123;&quot;a&quot;:1&#125;&#125;</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="三、to-json：为什么要-parse-一次"><a href="#三、to-json：为什么要-parse-一次" class="headerlink" title="三、to_json：为什么要 parse 一次"></a>三、<code>to_json</code>：为什么要 parse 一次</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::string <span class="title">JsonRpcRequest::to_json</span><span class="params">()</span> <span class="type">const</span> </span>&#123;</span><br><span class="line">    <span class="keyword">try</span> &#123;</span><br><span class="line">        json j;</span><br><span class="line">        j[<span class="string">&quot;jsonrpc&quot;</span>] = jsonrpc_;</span><br><span class="line">        j[<span class="string">&quot;id&quot;</span>]      = id_;</span><br><span class="line">        j[<span class="string">&quot;method&quot;</span>]  = method_;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (!params_json_.<span class="built_in">empty</span>() &amp;&amp; params_json_ != <span class="string">&quot;&#123;&#125;&quot;</span>) &#123;</span><br><span class="line">            j[<span class="string">&quot;params&quot;</span>] = json::<span class="built_in">parse</span>(params_json_);      <span class="comment">// ← 核心</span></span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">return</span> j.<span class="built_in">dump</span>();</span><br><span class="line">    &#125; <span class="built_in">catch</span> (<span class="type">const</span> json::exception&amp; e) &#123;</span><br><span class="line">        <span class="keyword">throw</span> <span class="built_in">A2AException</span>(<span class="string">&quot;JSON serialization error: &quot;</span> + std::<span class="built_in">string</span>(e.<span class="built_in">what</span>()),</span><br><span class="line">                           ErrorCode::InternalError);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>如果直接 <code>j[&quot;params&quot;] = params_json_;</code>，会发生什么：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">j[<span class="string">&quot;params&quot;</span>] = params_json_;        <span class="comment">// params_json_ 是 std::string</span></span><br><span class="line"></span><br><span class="line"><span class="comment">// 结果</span></span><br><span class="line">&#123;<span class="string">&quot;jsonrpc&quot;</span>:<span class="string">&quot;2.0&quot;</span>,<span class="string">&quot;id&quot;</span>:<span class="string">&quot;1&quot;</span>,<span class="string">&quot;method&quot;</span>:<span class="string">&quot;message/send&quot;</span>,</span><br><span class="line"> <span class="string">&quot;params&quot;</span>:<span class="string">&quot;&#123;\&quot;message\&quot;:&#123;...&#125;&#125;&quot;</span>&#125;          ← params 是**字符串**</span><br></pre></td></tr></table></figure>
+
+<p>服务端拿到 <code>params</code> 是 <code>string</code> 类型，<code>MessageSendParams::from_json</code> 里第一句 <code>j[&quot;message&quot;]</code> 立刻抛 <code>type_error</code>。</p>
+<p><strong>所以”字符串 → 对象”这一步转换是义务，不是优化。</strong></p>
+<h3 id="三处-try-catch-的统一风格"><a href="#三处-try-catch-的统一风格" class="headerlink" title="三处 try&#x2F;catch 的统一风格"></a>三处 try&#x2F;catch 的统一风格</h3><p><code>to_json</code> &#x2F; <code>from_json</code> 都把 <code>json::exception</code> 翻译成 <code>A2AException</code>：</p>
+<table>
+<thead>
+<tr>
+<th>方向</th>
+<th>失败原因</th>
+<th>错误码</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>to_json</code></td>
+<td><code>params_json_</code> 不是合法 JSON</td>
+<td><code>InternalError</code>（-32603）</td>
+</tr>
+<tr>
+<td><code>from_json</code></td>
+<td>整个文本不是合法 JSON</td>
+<td><code>ParseError</code>（-32700）</td>
+</tr>
+</tbody></table>
+<p>区分是合理的：<code>to_json</code> 失败说明<strong>本方给的数据坏了</strong>（内部错误）；<code>from_json</code> 失败说明<strong>对方发来的文本坏了</strong>（解析错误）。</p>
+<hr>
+<h2 id="四、from-json：id-的三种形态"><a href="#四、from-json：id-的三种形态" class="headerlink" title="四、from_json：id 的三种形态"></a>四、<code>from_json</code>：id 的三种形态</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (j.<span class="built_in">contains</span>(<span class="string">&quot;id&quot;</span>)) &#123;</span><br><span class="line">    <span class="keyword">if</span> (j[<span class="string">&quot;id&quot;</span>].<span class="built_in">is_string</span>())      request.id_ = j[<span class="string">&quot;id&quot;</span>].<span class="built_in">get</span>&lt;std::string&gt;();</span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> (j[<span class="string">&quot;id&quot;</span>].<span class="built_in">is_number</span>()) request.id_ = std::<span class="built_in">to_string</span>(j[<span class="string">&quot;id&quot;</span>].<span class="built_in">get</span>&lt;<span class="type">int</span>&gt;());</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>JSON-RPC 2.0 允许 <code>id</code> 是字符串、数字或 null。这里处理了前两种，<strong>null 被忽略</strong>（<code>id_</code> 保持空串）。</p>
+<p><code>is_number()</code> 分支用 <code>get&lt;int&gt;()</code> 取值——如果对方发 <code>1.5</code> 或超过 <code>int</code> 范围的大数，会抛 <code>out_of_range</code> 或做截断。协议里建议 id 用整数或字符串，实际不会有人发小数，但这是”假定对方守规矩”的写法。</p>
+<h3 id="params-被-dump-回字符串"><a href="#params-被-dump-回字符串" class="headerlink" title="params 被 dump 回字符串"></a>params 被 dump 回字符串</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (j.<span class="built_in">contains</span>(<span class="string">&quot;params&quot;</span>)) &#123;</span><br><span class="line">    request.params_json_ = j[<span class="string">&quot;params&quot;</span>].<span class="built_in">dump</span>();     <span class="comment">// ← 对象又变回文本</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>这一步和 <code>to_json</code> 里的 <code>parse</code> 恰好相反。<strong>往返一次，类型不变</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">&quot;&#123;\&quot;a\&quot;:1&#125;&quot;  --parse--&gt;  &#123;&quot;a&quot;:1&#125;  --dump--&gt;  &quot;&#123;\&quot;a\&quot;:1&#125;&quot;</span><br></pre></td></tr></table></figure>
+
+<p>代价是每次拆壳都要把 params 重新序列化一遍。收益是 <code>JsonRpcRequest</code> 不需要知道 params 的具体类型——它可以承载任意方法的参数。这是”通用信封”必须付出的成本。</p>
+<hr>
+<h2 id="五、JsonRpcResponse：result-与-error-二选一"><a href="#五、JsonRpcResponse：result-与-error-二选一" class="headerlink" title="五、JsonRpcResponse：result 与 error 二选一"></a>五、<code>JsonRpcResponse</code>：result 与 error 二选一</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">JsonRpcResponse</span> &#123;</span><br><span class="line">    std::string jsonrpc_ = <span class="string">&quot;2.0&quot;</span>;</span><br><span class="line">    std::string id_;</span><br><span class="line">    std::optional&lt;std::string&gt; result_json_;</span><br><span class="line">    std::optional&lt;JsonRpcError&gt; error_;</span><br><span class="line">&#125;;</span><br><span class="line"></span><br><span class="line"><span class="keyword">struct</span> <span class="title class_">JsonRpcError</span> &#123;</span><br><span class="line">    <span class="type">int32_t</span> code;</span><br><span class="line">    std::string message;</span><br><span class="line">    std::string data;      <span class="comment">// 可选附加数据</span></span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p>用两个 <code>std::optional</code> 表达”二选一”，而不是一个 <code>bool is_error_</code> + 两个字段。好处是<strong>非法状态不可表示</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">result_json_ 有值 &amp;&amp; error_ 空   → 成功</span><br><span class="line">result_json_ 空   &amp;&amp; error_ 有值 → 失败</span><br><span class="line">两者都空                        → 默认构造的&quot;空响应&quot;</span><br><span class="line">两者都有值                      → 构造时就不可能出现（两个构造函数各填一个）</span><br></pre></td></tr></table></figure>
+
+<p>两个构造函数对应两种响应：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">JsonRpcResponse</span>(<span class="type">const</span> std::string&amp; id, <span class="type">const</span> std::string&amp; result_json)   <span class="comment">// 成功</span></span><br><span class="line"><span class="built_in">JsonRpcResponse</span>(<span class="type">const</span> std::string&amp; id, <span class="type">const</span> JsonRpcError&amp; error)        <span class="comment">// 失败</span></span><br></pre></td></tr></table></figure>
+
+<p>再加两个具名工厂：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">static</span> JsonRpcResponse <span class="title">create_error</span><span class="params">(<span class="type">const</span> std::string&amp; id, ErrorCode code, <span class="type">const</span> std::string&amp; message)</span></span>;</span><br><span class="line"><span class="function"><span class="type">static</span> JsonRpcResponse <span class="title">create_success</span><span class="params">(<span class="type">const</span> std::string&amp; id, <span class="type">const</span> std::string&amp; result_json)</span></span>;</span><br></pre></td></tr></table></figure>
+
+<h3 id="to-json：谁有值就写谁"><a href="#to-json：谁有值就写谁" class="headerlink" title="to_json：谁有值就写谁"></a><code>to_json</code>：谁有值就写谁</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (result_json_.<span class="built_in">has_value</span>()) &#123;</span><br><span class="line">    j[<span class="string">&quot;result&quot;</span>] = json::<span class="built_in">parse</span>(*result_json_);      <span class="comment">// ← 同样要 parse</span></span><br><span class="line">&#125; <span class="keyword">else</span> <span class="keyword">if</span> (error_.<span class="built_in">has_value</span>()) &#123;</span><br><span class="line">    json error_obj;</span><br><span class="line">    error_obj[<span class="string">&quot;code&quot;</span>]    = error_-&gt;code;</span><br><span class="line">    error_obj[<span class="string">&quot;message&quot;</span>] = error_-&gt;message;</span><br><span class="line">    <span class="keyword">if</span> (!error_-&gt;data.<span class="built_in">empty</span>()) error_obj[<span class="string">&quot;data&quot;</span>] = error_-&gt;data;</span><br><span class="line">    j[<span class="string">&quot;error&quot;</span>] = error_obj;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>result</code> 同样要把文本 parse 成对象，理由与请求侧一致。</li>
+<li><code>error.data</code> 是<strong>空则不输出</strong>——协议里 <code>data</code> 可选，空字符串属于”没有”。</li>
+<li><code>error.data</code> 只接受 <code>std::string</code>，服务端想放结构化数据得先 <code>dump()</code>。</li>
+</ul>
+<h3 id="from-json：id-多处理了一个-null"><a href="#from-json：id-多处理了一个-null" class="headerlink" title="from_json：id 多处理了一个 null"></a><code>from_json</code>：id 多处理了一个 null</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (j[<span class="string">&quot;id&quot;</span>].<span class="built_in">is_string</span>())      response.id_ = j[<span class="string">&quot;id&quot;</span>].<span class="built_in">get</span>&lt;std::string&gt;();</span><br><span class="line"><span class="keyword">else</span> <span class="keyword">if</span> (j[<span class="string">&quot;id&quot;</span>].<span class="built_in">is_number</span>()) response.id_ = std::<span class="built_in">to_string</span>(j[<span class="string">&quot;id&quot;</span>].<span class="built_in">get</span>&lt;<span class="type">int</span>&gt;());</span><br><span class="line"><span class="keyword">else</span> <span class="keyword">if</span> (j[<span class="string">&quot;id&quot;</span>].<span class="built_in">is_null</span>())   response.id_ = <span class="string">&quot;&quot;</span>;        <span class="comment">// ← 请求侧没有这一支</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>为什么响应侧要处理 null</strong>：JSON-RPC 规定，当服务端<strong>无法确定请求 id</strong>（比如整段文本都解析不了）时必须回 <code>&quot;id&quot;: null</code>。请求侧则永远有 id（要发出去的东西必须带），所以不需要。</p>
+<p>这两处的不对称是<strong>刻意的</strong>，不是漏写。</p>
+<hr>
+<h2 id="六、方法名常量：A2AMethods"><a href="#六、方法名常量：A2AMethods" class="headerlink" title="六、方法名常量：A2AMethods"></a>六、方法名常量：<code>A2AMethods</code></h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">A2AMethods</span> &#123;</span><br><span class="line">    <span class="type">static</span> <span class="keyword">constexpr</span> <span class="type">const</span> <span class="type">char</span>* MESSAGE_SEND    = <span class="string">&quot;message/send&quot;</span>;</span><br><span class="line">    <span class="type">static</span> <span class="keyword">constexpr</span> <span class="type">const</span> <span class="type">char</span>* MESSAGE_STREAM  = <span class="string">&quot;message/stream&quot;</span>;</span><br><span class="line">    <span class="type">static</span> <span class="keyword">constexpr</span> <span class="type">const</span> <span class="type">char</span>* TASK_GET        = <span class="string">&quot;tasks/get&quot;</span>;</span><br><span class="line">    <span class="type">static</span> <span class="keyword">constexpr</span> <span class="type">const</span> <span class="type">char</span>* TASK_CANCEL     = <span class="string">&quot;tasks/cancel&quot;</span>;</span><br><span class="line">    <span class="type">static</span> <span class="keyword">constexpr</span> <span class="type">const</span> <span class="type">char</span>* TASK_SUBSCRIBE  = <span class="string">&quot;tasks/resubscribe&quot;</span>;</span><br><span class="line">    ...</span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p><code>TASK_SUBSCRIBE</code> 的值是 **<code>&quot;tasks/resubscribe&quot;</code>**，不是 <code>&quot;tasks/subscribe&quot;</code>——这是 A2A 规范的写法（订阅&#x3D;重新订阅），不是笔误。</p>
+<p>还有一个容易误用的地方：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">static</span> <span class="type">bool</span> <span class="title">is_streaming_method</span><span class="params">(<span class="type">const</span> std::string&amp; method)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">return</span> method == MESSAGE_STREAM || method == TASK_SUBSCRIBE;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>它<strong>只判断方法名</strong>。而示例里的 <code>HttpServer</code> 判断要不要走 SSE 时，用的是在 body 里搜 <code>&quot;\&quot;message/stream\&quot;&quot;</code> 字符串——两套判断各写各的，没有复用这个函数。改方法名常量时，<code>HttpServer</code> 那处不会被连带修好。</p>
+<hr>
+<h2 id="七、三条真实链路"><a href="#七、三条真实链路" class="headerlink" title="七、三条真实链路"></a>七、三条真实链路</h2><h3 id="链路-A：发一个带参数的请求"><a href="#链路-A：发一个带参数的请求" class="headerlink" title="链路 A：发一个带参数的请求"></a>链路 A：发一个带参数的请求</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// A2AClient::send_message</span></span><br><span class="line">std::string params_json = params.<span class="built_in">to_json</span>();</span><br><span class="line"><span class="comment">// &#123;&quot;message&quot;:&#123;&quot;messageId&quot;:&quot;msg-1&quot;,...&#125;,&quot;historyLength&quot;:5&#125;</span></span><br><span class="line"></span><br><span class="line"><span class="built_in">JsonRpcRequest</span>(id=<span class="string">&quot;req-1-1730000000&quot;</span>, method=<span class="string">&quot;message/send&quot;</span>, params_json)</span><br><span class="line"><span class="comment">// 成员：params_json_ 存的是**文本**</span></span><br><span class="line"></span><br><span class="line">request.<span class="built_in">to_json</span>()</span><br><span class="line"><span class="comment">// 内部：j[&quot;params&quot;] = json::parse(params_json_)   ← 文本转对象</span></span><br><span class="line"><span class="comment">// 输出：</span></span><br><span class="line"><span class="comment">// &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;req-1-1730000000&quot;,&quot;method&quot;:&quot;message/send&quot;,</span></span><br><span class="line"><span class="comment">//  &quot;params&quot;:&#123;&quot;message&quot;:&#123;...&#125;,&quot;historyLength&quot;:5&#125;&#125;</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="链路-B：服务端拆壳"><a href="#链路-B：服务端拆壳" class="headerlink" title="链路 B：服务端拆壳"></a>链路 B：服务端拆壳</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">JsonRpcRequest req = JsonRpcRequest::<span class="built_in">from_json</span>(body);</span><br><span class="line"><span class="comment">// ① json::parse(body)          整体解析</span></span><br><span class="line"><span class="comment">// ② id: 字符串或数字 → std::string</span></span><br><span class="line"><span class="comment">// ③ params: j[&quot;params&quot;].dump() ← 对象又变回文本</span></span><br><span class="line"></span><br><span class="line">MessageSendParams p = MessageSendParams::<span class="built_in">from_json</span>(req.<span class="built_in">params_json</span>());</span><br><span class="line"><span class="comment">// 再解析一次，这次才认 message / historyLength</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>两次 parse 是这套设计的固有成本</strong>：第一次拆信封（不知道 params 结构），第二次拆参数（知道结构了）。</p>
+<h3 id="链路-C：错误响应"><a href="#链路-C：错误响应" class="headerlink" title="链路 C：错误响应"></a>链路 C：错误响应</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">JsonRpcResponse resp = JsonRpcResponse::<span class="built_in">create_error</span>(<span class="string">&quot;req-1-1730000000&quot;</span>,</span><br><span class="line">                                                     ErrorCode::TaskNotFound,</span><br><span class="line">                                                     <span class="string">&quot;Task not found: task-9&quot;</span>);</span><br><span class="line"><span class="comment">// to_json → &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;req-1-...&quot;,</span></span><br><span class="line"><span class="comment">//            &quot;error&quot;:&#123;&quot;code&quot;:-32001,&quot;message&quot;:&quot;Task not found: task-9&quot;&#125;&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>客户端 <code>from_json</code> 后 <code>is_error()</code> 为真，<code>A2AClient::send_rpc_request</code> 检查到就抛出：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">throw</span> <span class="built_in">A2AException</span>(error.message, <span class="built_in">static_cast</span>&lt;ErrorCode&gt;(error.code));</span><br></pre></td></tr></table></figure>
+
+<p><code>static_cast</code> 是<strong>不检查的</strong>：服务端若回了枚举外的数值，客户端也会把它塞进 <code>ErrorCode</code>，后续 <code>switch</code> 可能落空。</p>
+<hr>
+<h2 id="八、四个值得记住的细节"><a href="#八、四个值得记住的细节" class="headerlink" title="八、四个值得记住的细节"></a>八、四个值得记住的细节</h2><p><strong>① 两处 <code>parse</code>、两处 <code>dump</code>，构成对称的一次往返</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">业务对象 --to_json--&gt; 文本 --parse--&gt; json --dump--&gt; 信封文本</span><br></pre></td></tr></table></figure>
+
+<p>调试时若看到 <code>&quot;params&quot;:&quot;&#123;\&quot;message\&quot;...&#125;&quot;</code>（带转义），说明某一步漏了 <code>parse</code>，整个参数被当成了字符串。这是本模块最常见的错误现场。</p>
+<p><strong>② <code>id_</code> 是 <code>std::string</code>，但协议允许数字</strong></p>
+<p>所以发出去的 id 永远是字符串形态：<code>&quot;id&quot;:&quot;req-1-1730000000&quot;</code>。若对端要求数字 id，这里就得改。</p>
+<p><strong>③ 不校验 <code>jsonrpc</code> 的值</strong></p>
+<p><code>from_json</code> 只做到 <code>if (j.contains(&quot;jsonrpc&quot;)) request.jsonrpc_ = ...</code>，从不检查是不是 <code>&quot;2.0&quot;</code>。也不检查 <code>method</code> 是否为空、<code>id</code> 是否存在。</p>
+<p>结论：**任何能被 <code>json::parse</code> 解开的 JSON，都会被当成”合法请求”**，直到业务层发现字段缺失。</p>
+<p><strong>④ 信封不校验 method 合法性</strong></p>
+<p><code>A2AMethods::is_valid_method()</code> 存在，但 <code>from_json</code> 不调用，示例里也没调用。未知 method 会一路走到”找不到 handler”。</p>
+<hr>
+<h2 id="九、已知问题"><a href="#九、已知问题" class="headerlink" title="九、已知问题"></a>九、已知问题</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>位置</th>
+<th>问题</th>
+<th>影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><code>to_json</code></td>
+<td>每次序列化都 <code>json::parse(params_json_)</code></td>
+<td>大参数多一次完整解析</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>from_json</code></td>
+<td>每次反序列化都 <code>j[&quot;params&quot;].dump()</code></td>
+<td>大参数多一次完整序列化</td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>from_json</code></td>
+<td>数字 id 用 <code>get&lt;int&gt;()</code></td>
+<td>超大数&#x2F;小数抛异常或截断</td>
+</tr>
+<tr>
+<td>④</td>
+<td><code>from_json</code></td>
+<td>不校验 <code>jsonrpc == &quot;2.0&quot;</code></td>
+<td>接受非 2.0 报文</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td><code>from_json</code></td>
+<td>不校验 <code>method</code> 非空</td>
+<td>空 method 也能构造成功</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><code>A2AMethods</code></td>
+<td><code>is_valid_method</code> 从不被调用</td>
+<td>垃圾方法名直达业务层</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td><code>a2a_client.cpp:63</code></td>
+<td><code>static_cast&lt;ErrorCode&gt;(error.code)</code> 不校验</td>
+<td>未知错误码进入枚举</td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><code>JsonRpcError</code></td>
+<td><code>code</code> 默认构造为 0</td>
+<td>0 不是合法 JSON-RPC 错误码，易被误判</td>
+</tr>
+</tbody></table>
+<p>⑧值得单独说：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">JsonRpcError</span>() : <span class="built_in">code</span>(<span class="number">0</span>) &#123;&#125;</span><br></pre></td></tr></table></figure>
+
+<p>如果有人构造了默认错误对象而忘了填 <code>code</code>，序列化出来是 <code>&#123;&quot;code&quot;:0,...&#125;</code>。JSON-RPC 规范里错误码都是负数（-32700 起），<code>0</code> 不在任何分类里——客户端 <code>is_error()</code> 仍为真，但按错误码分支的代码会走空。</p>
+<hr>
+<h2 id="十、索引"><a href="#十、索引" class="headerlink" title="十、索引"></a>十、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>jsonrpc_request.hpp:12-50</code></td>
+<td>类定义：四个 <code>std::string</code> 成员</td>
+</tr>
+<tr>
+<td><code>jsonrpc_request.hpp:16-22</code></td>
+<td>构造函数（默认 <code>params_json = &quot;&#123;&#125;&quot;</code>）</td>
+</tr>
+<tr>
+<td><code>jsonrpc_request.cpp:9-28</code></td>
+<td><code>to_json</code>（含 <code>json::parse(params_json_)</code>）</td>
+</tr>
+<tr>
+<td><code>jsonrpc_request.cpp:16-19</code></td>
+<td>空参数判断与 parse</td>
+</tr>
+<tr>
+<td><code>jsonrpc_request.cpp:30-66</code></td>
+<td><code>from_json</code></td>
+</tr>
+<tr>
+<td><code>jsonrpc_request.cpp:41-48</code></td>
+<td>id 的字符串&#x2F;数字两支</td>
+</tr>
+<tr>
+<td><code>jsonrpc_request.cpp:55-57</code></td>
+<td>params 回存为字符串</td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.hpp:12-22</code></td>
+<td><code>JsonRpcError</code>（code &#x2F; message &#x2F; data）</td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.hpp:27-82</code></td>
+<td>类定义：两个 <code>optional</code></td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.hpp:32-43</code></td>
+<td>成功&#x2F;失败两个构造函数</td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.hpp:51-52</code></td>
+<td><code>is_error</code> &#x2F; <code>is_success</code></td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.cpp:9-37</code></td>
+<td><code>to_json</code>（result 要 parse、data 空则省略）</td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.cpp:39-96</code></td>
+<td><code>from_json</code></td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.cpp:56-58</code></td>
+<td>id 的 <code>null</code> 分支</td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.cpp:62-64</code></td>
+<td>result 存回字符串</td>
+</tr>
+<tr>
+<td><code>jsonrpc_response.cpp:98-107</code></td>
+<td><code>create_error</code> &#x2F; <code>create_success</code></td>
+</tr>
+<tr>
+<td><code>a2a_methods.hpp:13-25</code></td>
+<td>六个方法名常量</td>
+</tr>
+<tr>
+<td><code>a2a_methods.hpp:30-45</code></td>
+<td><code>is_streaming_method</code> &#x2F; <code>is_valid_method</code></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>三句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">一层壳   —— &#123;jsonrpc, id, method, params&#125; 与 &#123;jsonrpc, id, result|error&#125;</span><br><span class="line">一次往返 —— params/result 在&quot;文本 ↔ 对象&quot;之间各转换一遍</span><br><span class="line">一处不设防 —— 不校验协议版本、不校验方法名、不校验 id 范围</span><br></pre></td></tr></table></figure>
+
+<p>它很像 HTTP 的请求行：<strong>本身不承载语义，但决定了语义怎么被传下去</strong>。理解了这层壳，再看 <code>MessageSendParams</code>、<code>AgentTask</code>、<code>A2AResponse</code> 的 <code>to_json/from_json</code>，会发现它们都是同一个套路的延伸——<strong>每上一层，就多包一层 JSON</strong>。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/a2a/02-jsonrpc/">http://example.com/a2a/02-jsonrpc/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/A2A/">A2A</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/a2a/03-http-client/" title="A2A：HTTP 与 SSE 客户端"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">A2A：HTTP 与 SSE 客户端</div></div><div class="info-2"><div class="info-item-1">HttpClient 的职责可以压成一句话：把一次 A2A 调用变成一次 curl_easy_perform，字节在回调里流进来，错误在函数尾部统一收口。 它自己不理解 AgentTask、不拼 JSON-RPC，只做三件事： 123① 登记：URL / body / 头 / 超时 翻译成 CURLOPT_*    → curl_easy_setopt② 收字节：库在传输中反复回调，塞进 string 或 StreamContext③ 收口：perform 返回后判错、取状态码、释放句柄  底层是 libcurl 的 easy 接口（http_client.cpp:3 的 #include &lt;curl/curl.h&gt;）——不是 httplib、不是 cpr、不是自己写的 socket。三个请求函数全部同步阻塞，内部一个线程都没起。  一、它在整个项目里的位置12345678910111213  A2AClient                        A2ACardResolversend_message / get_task              res...</div></div></div></a><a class="pagination-related" href="/a2a/01-types/" title="A2A：基础类型与错误处理"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">A2A：基础类型与错误处理</div></div><div class="info-2"><div class="info-item-1">core 基础层的职责可以压成一句话：给上面所有层一套共同的词汇表——几个枚举、一串错误码、一个异常类，外加把枚举翻译成网络文本的双向函数。 它自己不发请求、不存任务，只做三件事： 123① 命名：C++ 里怎么叫（enum class MessageRole / TaskState / PartKind / AgentTransport）② 翻译：网络上怎么叫（&quot;agent&quot;、&quot;running&quot; … 正反两个方向，方向不对称）③ 报错：出事后怎么描述（ErrorCode 说明&quot;哪一类&quot; + A2AException 携带&quot;这一次&quot;）  整个 core 只有 4 个文件、约 210 行，但 to_string &#x2F; from_string 的返回值被 models、store、server 反复调用。这一层选择”静默回退”还是”抛异常”，会一路传导到持久化任务的状态。 这就是本文要盯住的那条缝。  一、它在整个项目里的位置123456789101112131415161718         ...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：Qwen 模型调用</div></div><div class="info-2"><div class="info-item-1">QwenClient 的职责可以压成一句话：把一次”系统提示 + 用户问题”变成一次同步 HTTP POST，再从返回的 JSON 里抠出那个 content 字符串。 它只做三件事： 123① 组包：两个字符串 → DashScope 的 &#123;model, input.messages, parameters&#125;② 发送：libcurl 一次 POST，Bearer 认证，30 秒总超时③ 拆包：output.choices[0].message.content → std::string  它不持有对话历史、不知道 contextId、不做重试、不做流式。 这些全在上层业务（orchestrator）里。  一、它在整个项目里的位置123456789101112131415161718orchestrator_main.cpp / math_agent_main.cpp      │      │  analyze_intent(text)                      ← 业务：判断该路由给谁      │      qwen_client_.c...</div></div></div></a><a class="pagination-related" href="/a2a/08-params/" title="A2A：请求参数"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：请求参数</div></div><div class="info-2"><div class="info-item-1">MessageSendParams 只干一件事：把一个 AgentMessage 和几个发送选项打包成 params 对象。它不知道网络、不套信封、不裁剪历史——它是一张填好的表单，不是一个会办事的窗口。 ① 三层嵌套，每层只加自己的字段 —— Part 不知道 messageId，AgentMessage 不知道 historyLength，MessageSendParams 不知道 method。 ② to_json 手写拼串，from_json 手写扫描 —— 这个模块完全没用 nlohmann，全靠 find + substr + stoi。所谓”对称”，只是字段层面对称，容错层面一点不对称。 ③ 同名 ID 分两层，没人替你合并 —— params.taskId 与 params.message.taskId 是两个独立字段，TaskManager 只看后者。  一、它在链路里的位置1234567891011121314151617181920调用方  │  AgentMessage::create().with_text(&quot;1+1&quot;)  ▼┌───...</div></div></div></a><a class="pagination-related" href="/a2a/10-task-store/" title="A2A：任务存储"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：任务存储</div></div><div class="info-2"><div class="info-item-1">ITaskStore 这一层只回答两个问题：**”没有这个任务”用什么形式交回调用者，以及锁到底圈住了哪几行**。剩下全是容器操作。  ① 接口有 8 个纯虚函数，返回类型分三档：optional（可能没有）、void（静默）、bool（成功&#x2F;失败）。混用不是笔误，是历史堆积——后果后面逐个说。 ② MemoryTaskStore 的”实现”就是 std::map&lt;std::string, AgentTask&gt; 加一个 mutable std::mutex。没有数据库、没有文件、没有淘汰。 ③ 每个方法自己加锁解锁。单方法原子，跨方法不原子。这条差别是理解 TaskManager::cancel_task 为什么有竞态的唯一钥匙。   一、ITaskStore：抽屉的八个把手1234567891011121314151617// include/a2a/server/task_store.hpp:13class ITaskStore &#123;public:    virtual ~ITaskStore() = default;    virtual st...</div></div></div></a><a class="pagination-related" href="/a2a/" title="A2A 技术文档导读"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A 技术文档导读</div></div><div class="info-2"><div class="info-item-1">这套文档的组织方式可以压成一句话：沿着”一个请求在项目里的运行路径”读，而不是按目录罗列文件。 理由很实际——A2A 的代码分成两层，只看目录看不出谁调用谁： 12a2a/                     库：模型 + JSON-RPC + HTTP 客户端 + TaskManager + TaskStore-agent-communication/    示例：HTTP 服务器 + 注册中心 + Redis + Qwen + 编排逻辑  两者不在一个 CMake 目标里，也不共享依赖（库只要 CURL，示例还要 gRPC&#x2F;hiredis）。所以文档也按这两条线分，而不是混在一起讲。  一、先分清两条主线   主线 源码位置 提供什么 文档    协议库 a2a/ 数据模型、JSON-RPC 信封、HTTP 客户端、任务管理、存储接口 01–11   示例应用 -agent-communication/examples/、orchestrator/、registry/ HTTP 服务器、注册中心、Redis、Qwen、编排 12–15   构建 各处 CMake...</div></div></div></a><a class="pagination-related" href="/a2a/11-task-manager/" title="A2A：TaskManager"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：TaskManager</div></div><div class="info-2"><div class="info-item-1">TaskManager 是个壳：自己不解析 HTTP、不开线程、不算业务；它只做两件事——把任务生命周期动作转发给 ITaskStore，在动作前后按顺序敲响用户登记的回调。  ① 结构用 PIMPL：头文件里只有 class Impl; std::unique_ptr&lt;Impl&gt; impl_;，实现细节全在 .cpp。 ② 五个回调全是 std::function，不设队列、不建线程。谁调 send_message，业务就在谁的线程里跑。 ③ 六个任务入口各自独立，send_message 不会自动 create_task，return_artifact 不会自动写 Completed，update_status 里有个 msg_text 从头到尾没被赋过值。   一、PIMPL：头文件里为什么只有一个指针1234// include/a2a/server/task_manager.hpp:152private:    class Impl;    std::unique_ptr&lt;Impl&gt; impl_;  12345678910111213141516...</div></div></div></a><a class="pagination-related" href="/a2a/04-part/" title="A2A：消息内容 Part"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：消息内容 Part</div></div><div class="info-2"><div class="info-item-1">Part 的职责可以压成一句话：给消息里”一块内容”提供统一的多态入口，并把这块内容编成一段 JSON 文本。 123① 你是谁       → kind()      返回 PartKind::Text / File / Data② 怎么写出去   → to_json()   返回这一段 JSON（自带 &#123;&#125;，不带外层逗号）③ 怎么复制自己 → clone()     返回一份同类型的新对象  再配一个静态工厂 Part::from_json() 干反方向。读懂 Part 等于读懂两件事：三种内容的编码差异，和工厂的识别能力边界。  一、它在整个项目里的位置12345678910111213141516171819            AgentMessage                 │ vector&lt;unique_ptr&lt;Part&gt;&gt;                 ▼       ┌─────────────────────┐       │        Part         │  kind() / to_json...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E4%BB%AC%E5%9C%A8%E9%93%BE%E8%B7%AF%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">1.</span> <span class="toc-text">一、它们在链路里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81JsonRpcRequest-%E7%9A%84%E6%88%90%E5%91%98"><span class="toc-number">2.</span> <span class="toc-text">二、JsonRpcRequest 的成员</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81to-json%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81-parse-%E4%B8%80%E6%AC%A1"><span class="toc-number">3.</span> <span class="toc-text">三、to_json：为什么要 parse 一次</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%89%E5%A4%84-try-catch-%E7%9A%84%E7%BB%9F%E4%B8%80%E9%A3%8E%E6%A0%BC"><span class="toc-number">3.1.</span> <span class="toc-text">三处 try&#x2F;catch 的统一风格</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81from-json%EF%BC%9Aid-%E7%9A%84%E4%B8%89%E7%A7%8D%E5%BD%A2%E6%80%81"><span class="toc-number">4.</span> <span class="toc-text">四、from_json：id 的三种形态</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#params-%E8%A2%AB-dump-%E5%9B%9E%E5%AD%97%E7%AC%A6%E4%B8%B2"><span class="toc-number">4.1.</span> <span class="toc-text">params 被 dump 回字符串</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81JsonRpcResponse%EF%BC%9Aresult-%E4%B8%8E-error-%E4%BA%8C%E9%80%89%E4%B8%80"><span class="toc-number">5.</span> <span class="toc-text">五、JsonRpcResponse：result 与 error 二选一</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#to-json%EF%BC%9A%E8%B0%81%E6%9C%89%E5%80%BC%E5%B0%B1%E5%86%99%E8%B0%81"><span class="toc-number">5.1.</span> <span class="toc-text">to_json：谁有值就写谁</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#from-json%EF%BC%9Aid-%E5%A4%9A%E5%A4%84%E7%90%86%E4%BA%86%E4%B8%80%E4%B8%AA-null"><span class="toc-number">5.2.</span> <span class="toc-text">from_json：id 多处理了一个 null</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E6%96%B9%E6%B3%95%E5%90%8D%E5%B8%B8%E9%87%8F%EF%BC%9AA2AMethods"><span class="toc-number">6.</span> <span class="toc-text">六、方法名常量：A2AMethods</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">7.</span> <span class="toc-text">七、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-A%EF%BC%9A%E5%8F%91%E4%B8%80%E4%B8%AA%E5%B8%A6%E5%8F%82%E6%95%B0%E7%9A%84%E8%AF%B7%E6%B1%82"><span class="toc-number">7.1.</span> <span class="toc-text">链路 A：发一个带参数的请求</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-B%EF%BC%9A%E6%9C%8D%E5%8A%A1%E7%AB%AF%E6%8B%86%E5%A3%B3"><span class="toc-number">7.2.</span> <span class="toc-text">链路 B：服务端拆壳</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-C%EF%BC%9A%E9%94%99%E8%AF%AF%E5%93%8D%E5%BA%94"><span class="toc-number">7.3.</span> <span class="toc-text">链路 C：错误响应</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E5%9B%9B%E4%B8%AA%E5%80%BC%E5%BE%97%E8%AE%B0%E4%BD%8F%E7%9A%84%E7%BB%86%E8%8A%82"><span class="toc-number">8.</span> <span class="toc-text">八、四个值得记住的细节</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98"><span class="toc-number">9.</span> <span class="toc-text">九、已知问题</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">10.</span> <span class="toc-text">十、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">11.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

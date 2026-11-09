@@ -1,0 +1,685 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>Stdio 传输：最瘦的一层 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="src&#x2F;transport&#x2F;StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Stdio 传输：最瘦的一层">
+<meta property="og:url" content="http://example.com/mcp-server/stdio/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="src&#x2F;transport&#x2F;StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:09:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.949Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="源码分析">
+<meta property="article:tag" content="MCP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "Stdio 传输：最瘦的一层",
+  "url": "http://example.com/mcp-server/stdio/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:09:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.949Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/mcp-server/stdio/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'Stdio 传输：最瘦的一层',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">Stdio 传输：最瘦的一层</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">Stdio 传输：最瘦的一层</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:09:00.000Z" title="Created 2026-11-09 09:09:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.949Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/MCP-Server/">MCP Server</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><h2 id="src-transport-StdioTransport-h-只有-30-行，-cpp-只有-43-行，两个文件加起来比-Server-Connect-一个函数还短。它的职责可以压成一句话：把-stdin-上的一行字节读成一个-std-string，把-std-string-加个换行写回-stdout，别的一概不管。记住三件事就够用了：①-它是三种传输里的默认选项（不加-s-t-就是它），也是唯一不碰-socket-的一个；②-它的”生命周期”是假的——Start-Stop-IsRunning-都不改写任何成员，因为管道的生死由操作系统和父进程决定；③-它没有任何锁，所有并发安全都靠上层-Server-的-output-mutex-兜着，而这个兜法有个洞（第五节讲）。本层的全部代码就这些行，后面按源码顺序一段段拆：-位置-内容-—-—-StdioTransport-h-8-class-Stdio-public-vx-ITransport-StdioTransport-h-10-Stdio-default-StdioTransport-h-12–14-Start-Stop-IsRunning-三个内联实现-StdioTransport-h-22–24-GetName-GetVersion-GetPort-StdioTransport-cpp-7–20-Read-，逐字节-getc-stdin-StdioTransport-cpp-22–24-Write-，cout-data-endl-flush"><a href="#src-transport-StdioTransport-h-只有-30-行，-cpp-只有-43-行，两个文件加起来比-Server-Connect-一个函数还短。它的职责可以压成一句话：把-stdin-上的一行字节读成一个-std-string，把-std-string-加个换行写回-stdout，别的一概不管。记住三件事就够用了：①-它是三种传输里的默认选项（不加-s-t-就是它），也是唯一不碰-socket-的一个；②-它的”生命周期”是假的——Start-Stop-IsRunning-都不改写任何成员，因为管道的生死由操作系统和父进程决定；③-它没有任何锁，所有并发安全都靠上层-Server-的-output-mutex-兜着，而这个兜法有个洞（第五节讲）。本层的全部代码就这些行，后面按源码顺序一段段拆：-位置-内容-—-—-StdioTransport-h-8-class-Stdio-public-vx-ITransport-StdioTransport-h-10-Stdio-default-StdioTransport-h-12–14-Start-Stop-IsRunning-三个内联实现-StdioTransport-h-22–24-GetName-GetVersion-GetPort-StdioTransport-cpp-7–20-Read-，逐字节-getc-stdin-StdioTransport-cpp-22–24-Write-，cout-data-endl-flush" class="headerlink" title="src/transport/StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t 就是它），也是唯一不碰 socket 的一个；② 它的”生命周期”是假的——Start/Stop/IsRunning 都不改写任何成员，因为管道的生死由操作系统和父进程决定；③ 它没有任何锁，所有并发安全都靠上层 Server 的 output_mutex_ 兜着，而这个兜法有个洞（第五节讲）。本层的全部代码就这些行，后面按源码顺序一段段拆：| 位置 | 内容 || — | — || StdioTransport.h:8 | class Stdio : public vx::ITransport || StdioTransport.h:10 | Stdio() = default; || StdioTransport.h:12–14 | Start &#x2F; Stop &#x2F; IsRunning 三个内联实现 || StdioTransport.h:22–24 | GetName &#x2F; GetVersion &#x2F; GetPort || StdioTransport.cpp:7–20 | Read()，逐字节 getc(stdin) || StdioTransport.cpp:22–24 | Write()，cout &lt;&lt; data &lt;&lt; endl &lt;&lt; flush || StdioTransport.cpp:26–35 | ReadAsync()，std::async 包一份读逻辑 || StdioTransport.cpp:37–41 | WriteAsync()，std::async 包一份写逻辑 |"></a><code>src/transport/StdioTransport.h</code> 只有 30 行，<code>.cpp</code> 只有 43 行，两个文件加起来比 <code>Server::Connect</code> 一个函数还短。<br>它的职责可以压成一句话：<strong>把 <code>stdin</code> 上的一行字节读成一个 <code>std::string</code>，把 <code>std::string</code> 加个换行写回 <code>stdout</code>，别的一概不管。</strong><br>记住三件事就够用了：<br>① 它是三种传输里的<strong>默认选项</strong>（不加 <code>-s</code>&#x2F;<code>-t</code> 就是它），也是唯一不碰 socket 的一个；<br>② 它的”生命周期”是假的——<code>Start/Stop/IsRunning</code> 都不改写任何成员，因为管道的生死由操作系统和父进程决定；<br>③ 它<strong>没有任何锁</strong>，所有并发安全都靠上层 <code>Server</code> 的 <code>output_mutex_</code> 兜着，而这个兜法有个洞（第五节讲）。<br><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line">          ┌──────────────────────────────────────────┐</span><br><span class="line">          │              main.cpp（装配线）           │</span><br><span class="line">          │   -s → SSE   -t → HttpStream   默认 → Stdio│</span><br><span class="line">          └───────────────────┬──────────────────────┘</span><br><span class="line">                              │ shared_ptr&lt;ITransport&gt;</span><br><span class="line">          ┌───────────────────▼──────────────────────┐</span><br><span class="line">          │            vx::ITransport                 │</span><br><span class="line">          │  Start/Stop/IsRunning/Read/Write/... ×10  │</span><br><span class="line">          └───┬──────────────┬───────────────┬───────┘</span><br><span class="line">              │              │               │</span><br><span class="line">      ┌───────▼─────┐ ┌──────▼──────┐ ┌──────▼────────┐</span><br><span class="line">      │  Stdio      │ │  SSE        │ │  HttpStream   │</span><br><span class="line">      │  stdin/out  │ │  httplib    │ │  httplib      │</span><br><span class="line">      │  无线程     │ │  +线程      │ │  +session     │</span><br><span class="line">      └───────┬─────┘ └─────────────┘ └───────────────┘</span><br><span class="line">              │</span><br><span class="line">┌─────────────▼──────────────┐</span><br><span class="line">│  进程的 fd 0 / fd 1         │</span><br><span class="line">│  （由父进程 fork+pipe 提供）│</span><br><span class="line">└────────────────────────────┘</span><br></pre></td></tr></table></figure><br>本层的全部代码就这些行，后面按源码顺序一段段拆：<br>| 位置 | 内容 |<br>| — | — |<br>| <code>StdioTransport.h:8</code> | <code>class Stdio : public vx::ITransport</code> |<br>| <code>StdioTransport.h:10</code> | <code>Stdio() = default;</code> |<br>| <code>StdioTransport.h:12–14</code> | <code>Start</code> &#x2F; <code>Stop</code> &#x2F; <code>IsRunning</code> 三个内联实现 |<br>| <code>StdioTransport.h:22–24</code> | <code>GetName</code> &#x2F; <code>GetVersion</code> &#x2F; <code>GetPort</code> |<br>| <code>StdioTransport.cpp:7–20</code> | <code>Read()</code>，逐字节 <code>getc(stdin)</code> |<br>| <code>StdioTransport.cpp:22–24</code> | <code>Write()</code>，<code>cout &lt;&lt; data &lt;&lt; endl &lt;&lt; flush</code> |<br>| <code>StdioTransport.cpp:26–35</code> | <code>ReadAsync()</code>，<code>std::async</code> 包一份读逻辑 |<br>| <code>StdioTransport.cpp:37–41</code> | <code>WriteAsync()</code>，<code>std::async</code> 包一份写逻辑 |</h2><h2 id="一、它在三种传输里的位置"><a href="#一、它在三种传输里的位置" class="headerlink" title="一、它在三种传输里的位置"></a>一、它在三种传输里的位置</h2><p><code>main.cpp:120</code> 的那段 <code>if/else if/else</code> 就是全部的选择逻辑：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (use_sse_server-&gt;<span class="built_in">count</span>() &gt; <span class="number">0</span>) &#123;</span><br><span class="line">    transport = std::<span class="built_in">make_shared</span>&lt;vx::transport::SSE&gt;();</span><br><span class="line">&#125; <span class="keyword">else</span> <span class="keyword">if</span> (use_httpstream_server-&gt;<span class="built_in">count</span>() &gt; <span class="number">0</span>) &#123;</span><br><span class="line">    transport = std::<span class="built_in">make_shared</span>&lt;vx::transport::HttpStream&gt;();</span><br><span class="line">&#125; <span class="keyword">else</span> &#123;</span><br><span class="line">    transport = std::<span class="built_in">make_shared</span>&lt;vx::transport::Stdio&gt;();   <span class="comment">// 默认</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><strong>为什么默认是 Stdio</strong>：MCP 的标准用法是客户端把服务器当子进程拉起来，两边用管道说话。这时候服务器不该去占端口——占端口意味着防火墙、意味着端口冲突、意味着同一台机器上跑两个实例就打架。Stdio 把这些全绕开了，代价是它只能服务”自己的父进程”这一个客户端。<br>三者的差别可以一表看完：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Stdio</th>
+<th>SSE</th>
+<th>HttpStream</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>监听端口</td>
+<td>无（<code>GetPort()</code> 恒返回 0）</td>
+<td>有</td>
+<td>有</td>
+</tr>
+<tr>
+<td>传输介质</td>
+<td><code>stdin</code> &#x2F; <code>stdout</code></td>
+<td>httplib + 长连接</td>
+<td>httplib + session id</td>
+</tr>
+<tr>
+<td>消息边界</td>
+<td><code>\n</code></td>
+<td>SSE event（<code>data:</code> 行）</td>
+<td>HTTP body</td>
+</tr>
+<tr>
+<td>客户端数量</td>
+<td>1（自己的父进程）</td>
+<td>多</td>
+<td>多</td>
+</tr>
+<tr>
+<td>内部线程</td>
+<td>无</td>
+<td>有</td>
+<td>有</td>
+</tr>
+<tr>
+<td>生命周期状态</td>
+<td>无（三个函数是空壳）</td>
+<td><code>running_</code> 成员</td>
+<td><code>server_running_</code> 原子量</td>
+</tr>
+<tr>
+<td>失败信号</td>
+<td>EOF</td>
+<td>连接断开</td>
+<td>连接断开 &#x2F; 404</td>
+</tr>
+<tr>
+<td>注意最后两行的对比：<strong>只有 Stdio 没有真实状态</strong>。这不是偷懒，是它确实没有可维护的状态——<code>fd 0</code> 你关不掉也开不了，只能等对面关。</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>还有个小细节容易看漏：<code>main.cpp:152</code> 打 banner 时就调了 <code>GetPort()</code>：</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;... (transport: &quot;</span> &lt;&lt; transport-&gt;<span class="built_in">GetName</span>()</span><br><span class="line">          &lt;&lt; <span class="string">&quot; v&quot;</span> &lt;&lt; transport-&gt;<span class="built_in">GetVersion</span>() &lt;&lt; <span class="string">&quot;) on port: &quot;</span> &lt;&lt; transport-&gt;<span class="built_in">GetPort</span>();</span><br></pre></td></tr></table></figure>
+<p>所以 Stdio 启动日志里永远是 <code>on port: 0</code>，看到这行别以为是配置错了。</p>
+<hr>
+<h2 id="二、ITransport-契约与十个函数"><a href="#二、ITransport-契约与十个函数" class="headerlink" title="二、ITransport 契约与十个函数"></a>二、<code>ITransport</code> 契约与十个函数</h2><p>接口在 <code>src/interface/ITransport.h</code>，一共十个纯虚函数，<code>Stdio</code> 一个不落全实现了：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">ITransport</span> &#123;</span><br><span class="line"><span class="keyword">public</span>:</span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> <span class="type">bool</span> <span class="title">Start</span><span class="params">()</span> </span>= <span class="number">0</span>;                              <span class="comment">// :11</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> <span class="type">void</span> <span class="title">Stop</span><span class="params">()</span> </span>= <span class="number">0</span>;                                <span class="comment">// :12</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> <span class="type">bool</span> <span class="title">IsRunning</span><span class="params">()</span> </span>= <span class="number">0</span>;                           <span class="comment">// :13</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> std::pair&lt;<span class="type">size_t</span>, std::string&gt; <span class="title">Read</span><span class="params">()</span> </span>= <span class="number">0</span>;      <span class="comment">// :15</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> <span class="type">void</span> <span class="title">Write</span><span class="params">(<span class="type">const</span> std::string&amp; json_data)</span> </span>= <span class="number">0</span>;   <span class="comment">// :16</span></span><br><span class="line">    <span class="keyword">virtual</span> std::future&lt;std::pair&lt;<span class="type">size_t</span>, std::string&gt;&gt; <span class="built_in">ReadAsync</span>() = <span class="number">0</span>;  <span class="comment">// :18</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> std::future&lt;<span class="type">void</span>&gt; <span class="title">WriteAsync</span><span class="params">(<span class="type">const</span> std::string&amp;)</span> </span>= <span class="number">0</span>;         <span class="comment">// :19</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> std::string <span class="title">GetName</span><span class="params">()</span> </span>= <span class="number">0</span>;                      <span class="comment">// :21</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> std::string <span class="title">GetVersion</span><span class="params">()</span> </span>= <span class="number">0</span>;                   <span class="comment">// :22</span></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> <span class="type">int</span> <span class="title">GetPort</span><span class="params">()</span> </span>= <span class="number">0</span>;                              <span class="comment">// :23</span></span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+<p><strong>这里有个坑</strong>：这个基类<strong>没有虚析构函数</strong>（<code>ITransport.h</code> 到第 25 行就结束了）。项目里靠 <code>std::make_shared&lt;Stdio&gt;()</code> 赋给 <code>shared_ptr&lt;ITransport&gt;</code>，<code>make_shared</code> 会把 <code>Stdio</code> 的真实删除器一起存下来，所以目前不漏、不炸。但只要哪天有人写 <code>delete</code> 一个 <code>ITransport*</code>，或者用 <code>shared_ptr&lt;ITransport&gt;(new Stdio)</code> 之外的方式转换指针，就是未定义行为。属于”现在没事、以后会流血”的设计。<br>十个函数在 <code>Stdio</code> 里的实现性质：</p>
+<table>
+<thead>
+<tr>
+<th>函数</th>
+<th>位置</th>
+<th>实现方式</th>
+<th>是否阻塞</th>
+<th>是否真的有逻辑</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Stdio()</code></td>
+<td><code>.h:10</code></td>
+<td><code>= default</code></td>
+<td>否</td>
+<td>无（不建 socket、不起线程）</td>
+</tr>
+<tr>
+<td><code>Start()</code></td>
+<td><code>.h:12</code></td>
+<td><code>return true</code></td>
+<td>否</td>
+<td>无</td>
+</tr>
+<tr>
+<td><code>Stop()</code></td>
+<td><code>.h:13</code></td>
+<td>空函数体</td>
+<td>否</td>
+<td>无</td>
+</tr>
+<tr>
+<td><code>IsRunning()</code></td>
+<td><code>.h:14</code></td>
+<td><code>return true</code></td>
+<td>否</td>
+<td>无（恒真）</td>
+</tr>
+<tr>
+<td><code>Read()</code></td>
+<td><code>.cpp:7</code></td>
+<td><code>getc(stdin)</code> 循环到 <code>\n</code></td>
+<td><strong>是</strong></td>
+<td>有</td>
+</tr>
+<tr>
+<td><code>Write()</code></td>
+<td><code>.cpp:22</code></td>
+<td><code>cout &lt;&lt; ... &lt;&lt; endl &lt;&lt; flush</code></td>
+<td>可能</td>
+<td>有（3 行）</td>
+</tr>
+<tr>
+<td><code>ReadAsync()</code></td>
+<td><code>.cpp:26</code></td>
+<td><code>std::async</code> + 一份复制的读逻辑</td>
+<td>future 内阻塞</td>
+<td>有，<strong>但有 bug（第八节）</strong></td>
+</tr>
+<tr>
+<td><code>WriteAsync()</code></td>
+<td><code>.cpp:37</code></td>
+<td><code>std::async</code> + 按值捕获</td>
+<td>future 内可能阻塞</td>
+<td>有</td>
+</tr>
+<tr>
+<td><code>GetName()</code></td>
+<td><code>.h:22</code></td>
+<td><code>return &quot;Stdio&quot;</code></td>
+<td>否</td>
+<td>常量</td>
+</tr>
+<tr>
+<td><code>GetVersion()</code></td>
+<td><code>.h:23</code></td>
+<td><code>return &quot;0.2&quot;</code></td>
+<td>否</td>
+<td>常量</td>
+</tr>
+<tr>
+<td><code>GetPort()</code></td>
+<td><code>.h:24</code></td>
+<td><code>return 0</code></td>
+<td>否</td>
+<td>常量</td>
+</tr>
+<tr>
+<td>两个”常量”要留神：<code>GetName()</code> 返回的是 <strong><code>&quot;Stdio&quot;</code>（大写 S）</strong>，不是 <code>&quot;stdio&quot;</code>；日志里搜 <code>grep -i stdio</code> 才稳。<code>GetVersion()</code> 返回的 <code>0.2</code> 是<strong>这个传输实现自己的版本</strong>，跟 <code>version.h</code> 里的 <code>PROJECT_VERSION</code>（CMakeLists 里是 <code>0.8.0</code>）完全无关，别把它当成 MCP 协议版本。</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="三、Start-Stop-IsRunning：三个假动作"><a href="#三、Start-Stop-IsRunning：三个假动作" class="headerlink" title="三、Start &#x2F; Stop &#x2F; IsRunning：三个假动作"></a>三、<code>Start</code> &#x2F; <code>Stop</code> &#x2F; <code>IsRunning</code>：三个假动作</h2><p>三个函数全在头文件里内联，一共三行：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">bool</span> <span class="title">Start</span><span class="params">()</span> <span class="keyword">override</span> </span>&#123; <span class="keyword">return</span> <span class="literal">true</span>; &#125; <span class="comment">// Stdio在程序启动时就由操作系统初始化好了</span></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">Stop</span><span class="params">()</span> <span class="keyword">override</span> </span>&#123;&#125;</span><br><span class="line"><span class="function"><span class="type">bool</span> <span class="title">IsRunning</span><span class="params">()</span> <span class="keyword">override</span> </span>&#123; <span class="keyword">return</span> <span class="literal">true</span>;&#125;</span><br></pre></td></tr></table></figure>
+<p><code>Start()</code> 返回 <code>true</code> 的这一句注释就是全部理由：进程被 <code>fork</code> 出来的时候，<code>fd 0</code>&#x2F;<code>fd 1</code> 已经被父进程接好管道了，这里没有任何东西需要”打开”。对比一下 SSE 的 <code>Start()</code>——它要 <code>listen(host, port)</code>、起 accept 线程，失败要返回 <code>false</code> 让 <code>Server::Connect</code> 中止（<code>Server.cpp:89</code>）。Stdio 永远不会走到那个失败分支。<br><code>Stop()</code> 是空的，这一点必须理解清楚：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">调用 Stop()</span><br><span class="line">  → 什么也没发生</span><br><span class="line">  → 此时主线程仍然阻塞在 getc(stdin)</span><br><span class="line">  → 直到对面发一行数据、或者关掉管道、或者来一个信号</span><br></pre></td></tr></table></figure>
+<p>也就是说 <code>Stop()</code> <strong>不能</strong>打断一次进行中的 <code>Read()</code>。<code>Server::Stop()</code>（<code>Server.cpp:187</code>）虽然会调 <code>transport_-&gt;Stop()</code>，但对 Stdio 来说这一步等于空转。<br><code>IsRunning()</code> 恒 <code>true</code> 是最容易误读的一个。<strong>它在整个项目里没有任何调用点</strong>——<code>Server::Connect</code> 的循环条件是 <code>while (!isStopping_)</code>（<code>Server.cpp:94</code>），跟 <code>IsRunning()</code> 无关。所以像下面这种”教科书写法”在本项目里并不存在：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">while</span> (transport-&gt;<span class="built_in">IsRunning</span>()) &#123;      <span class="comment">// 项目里没有这行</span></span><br><span class="line">    <span class="keyword">auto</span> [n, data] = transport-&gt;<span class="built_in">Read</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>反过来说清一个后果：如果哪天有人真按上面这么写，当 <code>stdin</code> EOF 之后，<code>Read()</code> 会瞬间返回 <code>&#123;0, &quot;&quot;&#125;</code>，<code>IsRunning()</code> 还是 <code>true</code>，循环就变成空转的忙循环，把 CPU 打满。现在之所以没出这个问题，纯粹是因为 <code>Server</code> 的退出条件挂在 <code>isStopping_</code> 上（<code>Server.cpp:98</code> 把空读当成断连并置位）。</p>
+<hr>
+<h2 id="四、Read-：一次-getc-一条消息"><a href="#四、Read-：一次-getc-一条消息" class="headerlink" title="四、Read()：一次 getc 一条消息"></a>四、<code>Read()</code>：一次 <code>getc</code> 一条消息</h2><p>先把 14 行原样贴出来（<code>StdioTransport.cpp:7–20</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::pair&lt;<span class="type">size_t</span>, std::string&gt; <span class="title">Stdio::Read</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    std::string line;          <span class="comment">// ① 声明了，从头到尾没用过</span></span><br><span class="line">    std::string json_data;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span>(<span class="literal">true</span>) &#123;              <span class="comment">// ② 一层永远只跑一次的循环</span></span><br><span class="line">        <span class="type">int</span> c;</span><br><span class="line">        <span class="keyword">while</span>((c = <span class="built_in">getc</span>(stdin)) != EOF &amp;&amp; c != <span class="string">&#x27;\n&#x27;</span>) &#123;   <span class="comment">// ③ 真正的读</span></span><br><span class="line">            json_data += <span class="built_in">static_cast</span>&lt;<span class="type">char</span>&gt;(c);</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">break</span>;                 <span class="comment">// ④ 立刻跳出</span></span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> &#123;json_data.<span class="built_in">length</span>(), json_data&#125;;   <span class="comment">// ⑤ length 恒等于 size</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h3 id="它是怎么阻塞的"><a href="#它是怎么阻塞的" class="headerlink" title="它是怎么阻塞的"></a>它是怎么阻塞的</h3><p>用的是 **C 标准库的 <code>getc(stdin)</code>**，不是 <code>std::getline</code>，也不是 <code>read(2)</code> 系统调用。这条链是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">getc(stdin)</span><br><span class="line">  └─ glibc 的 FILE* 缓冲层（默认 4KB 左右）</span><br><span class="line">       └─ 缓冲空了才真正调用 read(0, buf, 4096)</span><br><span class="line">            └─ 内核在管道上睡眠，直到父进程写端写入或关闭</span><br></pre></td></tr></table></figure>
+<p>所以它确实是阻塞的，而且是”<strong>字符级取、块级读</strong>“：<code>getc</code> 每次只给你一个字节，但底下是成块从内核搬的。这解释了一个实测现象——客户端一次写 100 行，第一行 <code>Read()</code> 立刻返回，后面 99 次 <code>Read()</code> 只是在用户态缓冲区里搬指针，不会碰内核。</p>
+<h3 id="为什么消息边界是-n"><a href="#为什么消息边界是-n" class="headerlink" title="为什么消息边界是 \n"></a>为什么消息边界是 <code>\n</code></h3><p>MCP 的 Stdio 传输规定一条 JSON 一行。<code>getc</code> 循环的退出条件就是 <code>c == &#39;\n&#39;</code>，所以：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">&#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;ping&quot;&#125;\n</span><br><span class="line">                                      ↑</span><br><span class="line">                                这里返回，换行本身被丢掉</span><br></pre></td></tr></table></figure>
+<p>换行<strong>不会</strong>进入 <code>json_data</code>，这一点很重要：返回的字符串是干净的可 <code>json::parse</code> 文本。</p>
+<h3 id="返回值-size-t-std-string"><a href="#返回值-size-t-std-string" class="headerlink" title="返回值 {size_t, std::string}"></a>返回值 <code>&#123;size_t, std::string&#125;</code></h3><p><code>first</code> 是 <code>json_data.length()</code>，<code>second</code> 是内容。因为长度就是从字符串本身算出来的，<code>first</code> 是一份<strong>冗余信息</strong>。上层 <code>Server.cpp:98</code> 的判断是：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (length == <span class="number">0</span> &amp;&amp; json_string.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">    <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Read returned empty data, potentially client disconnected&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">    isStopping_ = <span class="literal">true</span>;</span><br><span class="line">    <span class="keyword">break</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>两个条件是”与”关系，且永远同时成立&#x2F;同时不成立，写成 <code>json_string.empty()</code> 一个就够了。</p>
+<h3 id="EOF-怎么处理：两种-EOF，一个坑"><a href="#EOF-怎么处理：两种-EOF，一个坑" class="headerlink" title="EOF 怎么处理：两种 EOF，一个坑"></a>EOF 怎么处理：两种 EOF，一个坑</h3><p><code>getc</code> 返回 <code>EOF</code> 时循环结束，函数<strong>照样返回</strong>，只是返回的可能是半行：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th><code>json_data</code></th>
+<th>返回</th>
+<th>上层后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>干净 EOF（一行结束后对面关闭）</td>
+<td>空</td>
+<td><code>&#123;0, &quot;&quot;&#125;</code></td>
+<td><code>Server.cpp:98</code> 判定断连，正常退出</td>
+</tr>
+<tr>
+<td>半行 EOF（<code>&#123;&quot;id&quot;:1</code> 之后对面关闭）</td>
+<td><code>&#123;&quot;id&quot;:1</code></td>
+<td>非空</td>
+<td><code>json::parse</code> 抛 <code>parse_error</code>，<code>parserErrors_++</code>（<code>Server.cpp:117</code>）</td>
+</tr>
+<tr>
+<td>半行 EOF 的下一轮</td>
+<td>空</td>
+<td><code>&#123;0, &quot;&quot;&#125;</code></td>
+<td>才真正退出</td>
+</tr>
+<tr>
+<td>所以”客户端在半个 JSON 上崩掉”不会让服务器卡住，只会先记一条 parse error，再在下一轮退出。<strong>代价是日志里会多一条吓人的 ERROR，那是正常的。</strong></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<h3 id="坑一：空行会直接关掉服务器"><a href="#坑一：空行会直接关掉服务器" class="headerlink" title="坑一：空行会直接关掉服务器"></a>坑一：空行会直接关掉服务器</h3><p>如果对面发来一个孤零零的 <code>\n</code>（手敲一次回车、脚本里多打一个换行、某些客户端收尾时的空行），<code>Read()</code> 的第一层循环立刻不满足条件，返回 <code>&#123;0, &quot;&quot;&#125;</code>。而 <code>Server.cpp:98</code> 把 <code>&#123;0, &quot;&quot;&#125;</code> 解释成”客户端断开了”——于是 <code>isStopping_ = true</code>，整个服务器退出。<br><strong>空行和 EOF 在返回值上不可区分</strong>，这是这个实现最典型的缺陷。正确做法是给 <code>Read()</code> 的返回值加一个状态位（比如 <code>enum &#123;Ok, Eof, Error&#125;</code>），或者让 <code>Read()</code> 在遇到空行时自己跳过继续读。</p>
+<h3 id="坑二：CRLF-不被识别"><a href="#坑二：CRLF-不被识别" class="headerlink" title="坑二：CRLF 不被识别"></a>坑二：CRLF 不被识别</h3><p><code>\r</code> 不是 <code>\n</code>，所以 Windows 风格的 <code>&#123;&quot;...&quot;&#125;\r\n</code> 会让 <code>json_data</code> 末尾多一个 <code>\r</code>。<code>json::parse</code> 对尾随 <code>\r</code> 是宽容的（nlohmann 允许尾随空白），所以多数情况能跑；但只要拼接出别的东西（比如把两行粘一起），<code>\r</code> 就会变成解析器的噪音。项目里 <code>test/</code> 目录专门分了 <code>configuration-stdio-windows.json</code>，说明这条路径是真被踩过的。</p>
+<h3 id="坑三：没有任何长度上限"><a href="#坑三：没有任何长度上限" class="headerlink" title="坑三：没有任何长度上限"></a>坑三：没有任何长度上限</h3><p><code>json_data += static_cast&lt;char&gt;(c)</code> 一直加到出现换行或 EOF 为止。没有 <code>max_message_size</code>，没有超时。一个恶意的、或者仅仅是抽风的客户端发来 2GB 不带换行的数据，这个 <code>std::string</code> 就跟着长到 2GB，最后 <code>std::bad_alloc</code> 从 <code>Read()</code> 里抛出去——而 <code>Server::Connect</code> 的 <code>try</code> 只 catch 了 <code>json::parse_error</code>（<code>Server.cpp:115</code>），**<code>bad_alloc</code> 会一路穿出 <code>Connect</code> 打到 <code>main</code>，进程直接 <code>std::terminate</code>**。</p>
+<h3 id="坑四：不是线程安全的"><a href="#坑四：不是线程安全的" class="headerlink" title="坑四：不是线程安全的"></a>坑四：不是线程安全的</h3><p><code>Read()</code> 里没有任何 <code>static</code> 锁，也没有成员锁。两个线程同时调 <code>Read()</code>，两个 <code>getc</code> 会从同一个 <code>FILE*</code> 里交替取字节，一条 JSON 被劈成两半分给两个线程。目前项目不这么用（<code>Connect</code> 只有一个读线程），但 <code>ReadAsync()</code> 的存在让这种误用变得很容易（第八节）。</p>
+<h3 id="那两个多余的东西"><a href="#那两个多余的东西" class="headerlink" title="那两个多余的东西"></a>那两个多余的东西</h3><p><code>:8</code> 的 <code>std::string line;</code> 从头到尾没被用过，编译器一开 <code>-Wall</code> 就是 <code>unused variable</code>；<code>:11–17</code> 的 <code>while(true) &#123; ... break; &#125;</code> 循环体里必 <code>break</code>，等于一层纯装饰。这两处不影响正确性，但会让人误以为”这里本来打算循环读多行”。删掉之后函数更短，行为完全一样。</p>
+<hr>
+<h2 id="五、Write-：一条-JSON-换行-flush"><a href="#五、Write-：一条-JSON-换行-flush" class="headerlink" title="五、Write()：一条 JSON + 换行 + flush"></a>五、<code>Write()</code>：一条 JSON + 换行 + flush</h2><p><code>StdioTransport.cpp:22–24</code>，三行：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">Stdio::Write</span><span class="params">(<span class="type">const</span> std::string&amp; json_data)</span> </span>&#123;</span><br><span class="line">    std::cout &lt;&lt; json_data &lt;&lt; std::endl &lt;&lt; std::flush;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>三个动作各有理由：</p>
+<table>
+<thead>
+<tr>
+<th>动作</th>
+<th>为什么必须有</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>写 <code>json_data</code></td>
+<td>协议内容</td>
+</tr>
+<tr>
+<td>写换行</td>
+<td>对端的 <code>Read()</code> 靠 <code>\n</code> 切消息；不写换行对端永远等不到一条完整消息</td>
+</tr>
+<tr>
+<td>flush</td>
+<td>协议流不能攒；<code>cout</code> 默认全缓冲（被重定向到管道时），不 flush 数据就压在用户态</td>
+</tr>
+</tbody></table>
+<p><strong><code>std::endl</code> 已经包含一次 flush</strong>，后面那个 <code>std::flush</code> 是纯冗余（一次多余的虚函数调用，性能上可忽略，但读代码的人会以为 flush 有什么额外含义）。等价且更干净：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">std::cout &lt;&lt; json_data &lt;&lt; <span class="string">&#x27;\n&#x27;</span> &lt;&lt; std::flush;   <span class="comment">// 或者只用 std::endl</span></span><br></pre></td></tr></table></figure>
+<p>两个更实质的问题：<br><strong>① 失败无法上报。</strong> 返回类型是 <code>void</code>，<code>std::cout</code> 默认也不抛异常（只有置了 <code>exceptions(badbit)</code> 才抛）。如果 <code>stdout</code> 的管道那头已经关了，这次写就是”静默失败”——服务器以为自己答了，客户端什么也没收到。<br><strong>② 写满管道会阻塞。</strong> 如果客户端读得慢，管道缓冲区（通常 64KB）满了，<code>cout &lt;&lt;</code> 会阻塞在读端消费上。而此时主线程正持着 <code>Server</code> 的 <code>output_mutex_</code>（<code>Server.cpp:111</code>）——一个慢客户端足以把整台服务器按住。这也是”为什么日志不能写 stdout”之外，又一个不该在协议流上做重活的原因。</p>
+<hr>
+<h2 id="六、写锁：output-mutex-与一个漏掉的边界"><a href="#六、写锁：output-mutex-与一个漏掉的边界" class="headerlink" title="六、写锁：output_mutex_ 与一个漏掉的边界"></a>六、写锁：<code>output_mutex_</code> 与一个漏掉的边界</h2><p>这是全篇最需要看懂的一节，因为它把”看起来没问题”和”实际有问题”分开了。<br>先看有几个写者。项目里往 <code>stdout</code> 写协议数据的地方只有两处（<code>grep std::cout src</code> 的完整结果，第三处是 <code>main.cpp:106</code> 打 <code>--help</code>）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">线程 A：Server::Connect 主循环            Server.cpp:111–113</span><br><span class="line">线程 B：Server::WriterLoop（通知线程）     Server.cpp:39–73</span><br></pre></td></tr></table></figure>
+<p>两个线程都调 <code>transport_-&gt;Write()</code>，也就是都往同一个 <code>std::cout</code> 上写。<code>std::cout</code> 的 <code>operator&lt;&lt;</code> 对单个 <code>std::string</code> 的写入<strong>不保证原子</strong>（实现上是多次 <code>sputn</code>），两条消息交错成 <code>&#123;&quot;id&quot;:1,&quot;res&#123;&quot;jsonrpc&quot;...</code> 是完全可能的。客户端拿到这种行只会得到一个 parse error，然后整条会话就废了。<br><code>Server</code> 的应对是 <code>output_mutex_</code>（<code>Server.h:84</code>，注释写着 <code>protect both queue and transport writes</code>）。来看两个写者各自怎么用它：<br>主循环这边（<code>Server.cpp:110–114</code>）——<strong>锁住了写</strong>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (response != <span class="literal">nullptr</span>) &#123;</span><br><span class="line">    <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(output_mutex_)</span></span>;   <span class="comment">// 锁住</span></span><br><span class="line">    transport_-&gt;<span class="built_in">Write</span>(response.<span class="built_in">dump</span>());                <span class="comment">// 在这里写</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><code>WriterLoop</code> 这边（<code>Server.cpp:42–67</code>）——<strong>只锁住了队列，写的时候锁已经放掉了</strong>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">&#123;</span><br><span class="line">    <span class="function">std::unique_lock&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(output_mutex_)</span></span>;</span><br><span class="line">    queue_cv_.<span class="built_in">wait</span>(lock, [<span class="keyword">this</span>]&#123; <span class="keyword">return</span> !notification_queue_.<span class="built_in">empty</span>() || !writer_running_.<span class="built_in">load</span>(); &#125;);</span><br><span class="line">    <span class="keyword">if</span> (!writer_running_.<span class="built_in">load</span>() &amp;&amp; notification_queue_.<span class="built_in">empty</span>()) <span class="keyword">break</span>;</span><br><span class="line">    <span class="keyword">if</span> (!notification_queue_.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">        notification_to_send = std::<span class="built_in">move</span>(notification_queue_.<span class="built_in">front</span>());</span><br><span class="line">        notification_queue_.<span class="built_in">pop</span>();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;   <span class="comment">// ← 作用域结束，锁在这里就释放了</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (!notification_to_send.<span class="built_in">empty</span>() &amp;&amp; transport_) &#123;</span><br><span class="line">    transport_-&gt;<span class="built_in">Write</span>(notification_to_send);   <span class="comment">// 无锁写！</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><strong>这就是那个洞。</strong> 锁在 <code>:56</code> 的右花括号处就还回去了，<code>:62</code> 的 <code>transport_-&gt;Write()</code> 是在锁外执行的。于是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">时间 →</span><br><span class="line">主线程:   [持锁] Write(响应A)                     [持锁] Write(响应B)</span><br><span class="line">写线程:            [抢锁拿队列]      Write(通知C) ← 与 A/B 完全可能重叠</span><br><span class="line">                                    ↑ 这一行没有任何东西保护</span><br></pre></td></tr></table></figure>
+<p>为什么会写成这样？因为 <code>WriterLoop</code> 的意图是”把 IO 挪出临界区”——持锁做 IO 是坏习惯，慢客户端会把 <code>SendNotification</code> 一起拖死。想法没错，但代价是**同一时刻两个线程可以同时写 <code>std::cout</code>**。真正正确的改法有两种：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">方案 1（简单）：把 Write 挪进锁里</span><br><span class="line">     lock_guard lock(output_mutex_);</span><br><span class="line">     transport_-&gt;Write(notification_to_send);</span><br><span class="line">   代价：慢客户端会让插件线程的 SendNotification 跟着阻塞</span><br><span class="line"></span><br><span class="line">方案 2（彻底）：Stdio::Write 自己加锁</span><br><span class="line">     std::lock_guard&lt;std::mutex&gt; lock(write_mutex_);   // Stdio 的成员</span><br><span class="line">     std::cout &lt;&lt; json_data &lt;&lt; &#x27;\n&#x27; &lt;&lt; std::flush;</span><br><span class="line">   代价：Stdio 多一个成员，但&quot;每条消息一次原子写&quot;的语义落到了最该负责的那一层</span><br></pre></td></tr></table></figure>
+<p>现在两处都没做。这个 bug 的表现很隐蔽：只有当”主线程正在写响应”和”通知线程正在写通知”撞在同一毫秒时才会出现，日志里看到的是客户端报一条 <code>Expecting value</code> 或者 <code>Invalid JSON</code>，然后 <code>parserErrors_</code> 开始累加，连续 50 次就 <code>return false</code>（<code>Server.cpp:117</code>）。<strong>看到”莫名其妙解析失败”就先怀疑这里</strong>，别急着查客户端。<br>顺带一句：<code>output_mutex_</code> 同时保护 <code>notification_queue_</code>（<code>SendNotification</code> 在 <code>Server.cpp:250–253</code> 也是持这把锁入队），所以它不能简单删掉——它确实是队列的锁，只是<strong>没有真正成为输出流的锁</strong>。</p>
+<hr>
+<h2 id="七、日志为什么必须绕开-stdout"><a href="#七、日志为什么必须绕开-stdout" class="headerlink" title="七、日志为什么必须绕开 stdout"></a>七、日志为什么必须绕开 <code>stdout</code></h2><p>这不是风格问题，是 Stdio 传输的<strong>存在性前提</strong>。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">stdout  = 纯协议流，客户端按行 JSON 解析</span><br><span class="line">stderr  = 人看的诊断信息</span><br><span class="line">文件    = 本项目的选择</span><br></pre></td></tr></table></figure>
+<p>一旦有别的字节混进 <code>stdout</code>，客户端的第一行解析就失败。举个具体的坏例子：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">&#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;result&quot;:&#123;&#125;&#125;     ← 合法响应</span><br><span class="line">[2025-01-01 10:00:00] [INFO] tool called ← 混进来的日志</span><br></pre></td></tr></table></figure>
+<p>客户端会认为第二行是一条新消息，<code>json::parse</code> 直接崩，然后整个 session 挂掉。<br>本项目在这件事上是<strong>做对了</strong>的。<code>main.cpp:140–141</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">auto</span> sink_file = std::<span class="built_in">make_shared</span>&lt;AixLog::SinkFile&gt;(AixLog::Severity::trace, logFilename);</span><br><span class="line">AixLog::Log::<span class="built_in">init</span>(&#123;sink_file&#125;);</span><br></pre></td></tr></table></figure>
+<p>只装了一个<strong>文件 sink</strong>，没有 <code>SinkCout</code>、没有 <code>SinkCerr</code>。所以 <code>LOG(INFO)</code>&#x2F;<code>LOG(DEBUG)</code>&#x2F;<code>LOG(ERROR)</code> 全部落到 <code>logs/mcp-server_&lt;UTC时间&gt;.log</code>，<code>stdout</code> 上只有 <code>Stdio::Write()</code> 一个写者。<br>这一点和另一个设计互相成全：<code>main.cpp:106</code> 那个 <code>std::cout &lt;&lt; op &lt;&lt; std::endl</code> 只在 <code>--help</code> 时执行，那时协议还没开始，所以也不冲突。<br><strong>代价</strong>是：<code>-l</code> 指向的目录不存在时，<code>SinkFile</code> 打不开，日志<strong>静默消失</strong>，而程序照样跑、<code>stdout</code> 照样回响应。表现为”能连上、能干活的，但一个日志文件都找不到”。排查 stdio 问题时第一件事永远是先确认 <code>build/logs/</code> 存在。</p>
+<hr>
+<h2 id="八、两个异步函数：一份没人调用的代码"><a href="#八、两个异步函数：一份没人调用的代码" class="headerlink" title="八、两个异步函数：一份没人调用的代码"></a>八、两个异步函数：一份没人调用的代码</h2><p><code>ReadAsync()</code> 和 <code>WriteAsync()</code> 是一次”为了满足接口而写”的实现，而且 <code>ReadAsync()</code> 里藏着一个真实的运算符优先级 bug。</p>
+<h3 id="ReadAsync-（-cpp-26–35）"><a href="#ReadAsync-（-cpp-26–35）" class="headerlink" title="ReadAsync()（.cpp:26–35）"></a><code>ReadAsync()</code>（<code>.cpp:26–35</code>）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">std::future&lt;std::pair&lt;<span class="type">size_t</span>, std::string&gt;&gt; Stdio::<span class="built_in">ReadAsync</span>() &#123;</span><br><span class="line">    <span class="keyword">return</span> std::<span class="built_in">async</span>(std::launch::async, []() &#123;</span><br><span class="line">        std::string json_data;</span><br><span class="line">        <span class="type">int</span> c;</span><br><span class="line">        <span class="keyword">while</span>((c = <span class="built_in">getc</span>(stdin) != EOF) &amp;&amp; c != <span class="string">&#x27;\n&#x27;</span>) &#123;   <span class="comment">// ← 这里</span></span><br><span class="line">            json_data += <span class="built_in">static_cast</span>&lt;<span class="type">char</span>&gt;(c);</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> std::<span class="built_in">make_pair</span>(json_data.<span class="built_in">length</span>(), json_data);</span><br><span class="line">    &#125;);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><code>!=</code> 的优先级高于 <code>=</code>，所以第 30 行实际是：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">c = (<span class="built_in">getc</span>(stdin) != EOF);   <span class="comment">// c 只会是 1 或 0</span></span><br><span class="line">c != <span class="string">&#x27;\n&#x27;</span>                   <span class="comment">// 1 != 10 → 恒真</span></span><br></pre></td></tr></table></figure>
+<p>于是循环条件退化成”<strong>只要还没到 EOF 就继续</strong>“，而 <code>json_data</code> 里 append 的是 <code>static_cast&lt;char&gt;(1)</code>，也就是 <code>\x01</code>。后果：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">进入 ReadAsync</span><br><span class="line">  → 读掉 stdin 上的全部字节，一个都不剩</span><br><span class="line">  → 往 json_data 里塞满 \x01</span><br><span class="line">  → 直到 EOF 才返回</span><br><span class="line">  → 返回的字符串是一堆 \x01，json::parse 必然失败</span><br></pre></td></tr></table></figure>
+<p><strong>也就是说 <code>ReadAsync()</code> 会把整条 <code>stdin</code> 一口气吞掉，并返回垃圾。</strong> 这已经不是”不够好”，是”不能用”。<br>它现在还活着，纯粹因为<strong>没有任何调用点</strong>：<code>grep ReadAsync src</code> 的结果里，唯一的调用是 <code>Server.cpp:147</code>，而那行在 <code>Server::ConnectAsync</code> 里面；而 <code>ConnectAsync</code> 本身在 <code>main.cpp</code> 里<strong>一次都没被调用</strong>（<code>main.cpp:339</code> 调的是 <code>Connect</code>）。整条异步链路在运行时是死的。<br>这引出一个必须交代的坑：<strong>哪天有人把 <code>main.cpp:339</code> 改成 <code>ConnectAsync(transport)</code>，就会立刻踩中这个 bug</strong>——服务器会读到一堆 <code>\x01</code>，报 parse error，50 次之后退出。改异步之前先修第 30 行的括号。</p>
+<h3 id="WriteAsync-（-cpp-37–41）"><a href="#WriteAsync-（-cpp-37–41）" class="headerlink" title="WriteAsync()（.cpp:37–41）"></a><code>WriteAsync()</code>（<code>.cpp:37–41</code>）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">return</span> std::<span class="built_in">async</span>(std::launch::async, [json_data]() &#123;   <span class="comment">// 按值捕获</span></span><br><span class="line">    std::cout &lt;&lt; json_data &lt;&lt; std::endl &lt;&lt; std::flush;</span><br><span class="line">&#125;);</span><br></pre></td></tr></table></figure>
+<p>按值捕获是对的——<code>std::async</code> 的 lambda 可能在 <code>WriteAsync</code> 返回之后才真正执行，捕引用会悬空。但它继承了两个问题：</p>
+<table>
+<thead>
+<tr>
+<th>问题</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>与 <code>Write()</code> 竞争</td>
+<td>异步写和主循环的同步写没有任何互斥，交错风险同上</td>
+</tr>
+<tr>
+<td>顺序不保证</td>
+<td>连续两次 <code>WriteAsync(A)</code>、<code>WriteAsync(B)</code>，<code>B</code> 可能先到 <code>stdout</code></td>
+</tr>
+<tr>
+<td>它同样<strong>没有调用点</strong>（<code>grep WriteAsync src</code> 只在接口和定义里出现）。两条异步函数属于”接口齐全、实现带病、运行时不走”的状态。</td>
+<td></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="九、三条退出路径"><a href="#九、三条退出路径" class="headerlink" title="九、三条退出路径"></a>九、三条退出路径</h2><p>Stdio 传输没有 <code>Stop()</code> 可以主动打断，所以退出全靠<strong>外部事件</strong>。三条路径的触发方式、表现和清理后果各不相同：</p>
+<table>
+<thead>
+<tr>
+<th>路径</th>
+<th>触发方式</th>
+<th><code>Read()</code> 的返回</th>
+<th>上层动作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① stdin EOF</td>
+<td>父进程关掉写端 &#x2F; 客户端退出</td>
+<td><code>&#123;0, &quot;&quot;&#125;</code></td>
+<td><code>Server.cpp:98</code> 置 <code>isStopping_</code>，循环退出</td>
+</tr>
+<tr>
+<td>② Ctrl+C</td>
+<td>终端发 <code>SIGINT</code></td>
+<td>视 libc 而定（见下）</td>
+<td><code>stop_handler</code> 置 <code>isStopping_</code>，<code>Read()</code> 返回后 <code>:96</code> 立刻 break</td>
+</tr>
+<tr>
+<td>③ 管道被关（写端）</td>
+<td>客户端进程死掉</td>
+<td>不影响读</td>
+<td>下次 <code>Write()</code> 触发 <code>SIGPIPE</code>，进程被信号杀死</td>
+</tr>
+</tbody></table>
+<h3 id="路径-①：EOF"><a href="#路径-①：EOF" class="headerlink" title="路径 ①：EOF"></a>路径 ①：EOF</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">父进程 close(pipe_write)</span><br><span class="line">  → 内核给读端返回 0</span><br><span class="line">  → getc(stdin) 返回 EOF</span><br><span class="line">  → json_data 为空，Read() 返回 &#123;0, &quot;&quot;&#125;</span><br><span class="line">  → Server.cpp:98 命中，日志 &quot;potentially client disconnected&quot;</span><br><span class="line">  → Connect 返回 true</span><br><span class="line">  → main.cpp:347 开始清理插件、停 Server</span><br></pre></td></tr></table></figure>
+<p>这是最干净的一条，<code>main</code> 里 <code>server-&gt;Connect(transport)</code> 返回后能正常走到 <code>return 0</code>。</p>
+<h3 id="路径-②：Ctrl-C、SIGINT-与-EINTR"><a href="#路径-②：Ctrl-C、SIGINT-与-EINTR" class="headerlink" title="路径 ②：Ctrl+C、SIGINT 与 EINTR"></a>路径 ②：Ctrl+C、<code>SIGINT</code> 与 <code>EINTR</code></h3><p><code>main.cpp:82</code> 装了处理器：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">signal</span>(SIGINT, stop_handler);</span><br></pre></td></tr></table></figure>
+<p>处理器在 <code>main.cpp:53–58</code>，只做两件事：置全局标志、调 <code>RequestStop()</code>（把 <code>isStopping_</code> 翻成 true）。这是对的，信号处理器里只能干这个。<br><code>main.cpp:43–45</code> 的注释是这么写的：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 对于 stdio 传输，SIGINT 会中断阻塞的 read() 系统调用使 Connect 循环退出。</span></span><br></pre></td></tr></table></figure>
+<p><strong>这个说法要打个折扣</strong>，实际是两条不同的路：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">如果被中断的 read(2) 会被自动重启（glibc 的 signal() 走 BSD 语义，装的是 SA_RESTART）：</span><br><span class="line">    handler 跑完 → 内核重启 read → Read() 继续阻塞</span><br><span class="line">    → 服务器&quot;没退&quot;，要等对面再来一行才走到 :96 的 if (isStopping_) break</span><br><span class="line">    → 表现：按了 Ctrl+C，进程还在，直到你敲一下回车</span><br><span class="line"></span><br><span class="line">如果 read 没有被重启，返回 -1/EINTR：</span><br><span class="line">    → C 标准库这一层怎么办取决于实现（getc 一般把错误吞成 EOF 并置 error 标志）</span><br><span class="line">    → Read() 返回空 → :98 判定&quot;断连&quot; → 退出</span><br><span class="line">    → 更糟的一种：错误标志被置上后，后续 getc 全部立刻返回 EOF（粘性）</span><br></pre></td></tr></table></figure>
+<p>所以”Ctrl+C 能不能立刻退出 Stdio 服务器”<strong>不是一个确定的行为</strong>，它取决于 libc、取决于 <code>stdin</code> 是终端还是管道。真实使用里最稳的退出方式永远是：<strong>让客户端关掉管道</strong>（路径 ①），而不是靠信号。<br>顺带说清 <code>EINTR</code> 的边界：<code>getc</code> 用的是 <code>FILE*</code> 缓冲，一个信号可能打断的是内部那次 <code>read(0, ...)</code>；<code>getc</code> 对 <code>EINTR</code> 的处理不属于 C 标准，glibc 在部分路径上会重试、部分路径上把 <code>ferror</code> 置起来。**这就是为什么这个传输不能承诺”信号可以可靠地中止读”**。</p>
+<h3 id="路径-③：SIGPIPE——最安静的一种死法"><a href="#路径-③：SIGPIPE——最安静的一种死法" class="headerlink" title="路径 ③：SIGPIPE——最安静的一种死法"></a>路径 ③：<code>SIGPIPE</code>——最安静的一种死法</h3><p><code>main.cpp</code> 只装了 <code>SIGINT</code>，**没有装 <code>SIGPIPE</code>**。于是当客户端进程先死掉、而服务器紧接着 <code>Write()</code> 一条响应或通知时：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">write(1, ...) → 管道无读端 → 内核发 SIGPIPE → 默认动作是终止进程</span><br></pre></td></tr></table></figure>
+<p>表现是：日志写到一半突然断掉，没有 “Server shutdown complete.”（<code>main.cpp:354</code>），<code>Connect</code> 后面的插件清理（<code>:347–348</code>）全部没执行。<strong>进程是被信号打死的，不是退出的。</strong> 排查时看退出码就能分辨：<code>128+13 = 141</code> 就是 <code>SIGPIPE</code>。<br>如果想让 Stdio 服务器在这种场景下优雅收尾，得在 <code>main</code> 里加 <code>signal(SIGPIPE, SIG_IGN)</code>，并让 <code>Write()</code> 能回报失败（现在返回 <code>void</code>，回报不了）。</p>
+<hr>
+<h2 id="十、三条真实链路"><a href="#十、三条真实链路" class="headerlink" title="十、三条真实链路"></a>十、三条真实链路</h2><h3 id="链路一：正常的-tools-call"><a href="#链路一：正常的-tools-call" class="headerlink" title="链路一：正常的 tools/call"></a>链路一：正常的 <code>tools/call</code></h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">客户端 test-client-stdio.py</span><br><span class="line">  │  &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:3,&quot;method&quot;:&quot;tools/call&quot;,&quot;params&quot;:&#123;...&#125;&#125;\n</span><br><span class="line">  ▼</span><br><span class="line">Stdio::Read()                       .cpp:13  getc 逐字节，遇 \n 返回</span><br><span class="line">  ▼  &#123;N, &quot;&#123;\&quot;jsonrpc\&quot;...&#125;&quot;&#125;</span><br><span class="line">Server::Connect 主循环              Server.cpp:95</span><br><span class="line">  ├─ :98  非空，放行</span><br><span class="line">  ├─ :107 json::parse</span><br><span class="line">  ├─ :108 parserErrors_ = 0         ← 成功一次就清零</span><br><span class="line">  ├─ :109 HandleRequest → functionMap[&quot;tools/call&quot;] → main.cpp 的 lambda → 插件</span><br><span class="line">  └─ :111 lock(output_mutex_)</span><br><span class="line">     :113 transport_-&gt;Write(...)</span><br><span class="line">  ▼</span><br><span class="line">Stdio::Write()                      .cpp:23  cout &lt;&lt; data &lt;&lt; endl &lt;&lt; flush</span><br><span class="line">  ▼</span><br><span class="line">客户端收到一行 JSON</span><br></pre></td></tr></table></figure>
+<p>这条链路上 <code>Stdio</code> 只出现两次，一次读一次写，中间什么都没有。<strong>它的全部价值就在这两次调用里。</strong></p>
+<h3 id="链路二：插件主动推通知（并发写的现场）"><a href="#链路二：插件主动推通知（并发写的现场）" class="headerlink" title="链路二：插件主动推通知（并发写的现场）"></a>链路二：插件主动推通知（并发写的现场）</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">插件线程（比如 logging_test）</span><br><span class="line">  │  notifications-&gt;SendToClient(...)</span><br><span class="line">  ▼</span><br><span class="line">ClientNotificationCallbackImpl       main.cpp:61  （拿 notificationState 锁）</span><br><span class="line">  ▼</span><br><span class="line">Server::SendNotification             Server.cpp:244</span><br><span class="line">  ├─ :245 isStopping_ ? → 丢弃</span><br><span class="line">  └─ :250 lock(output_mutex_) → 入队 → :255 notify_one</span><br><span class="line">  ▼</span><br><span class="line">WriterLoop 被唤醒                     Server.cpp:46</span><br><span class="line">  ├─ :44 持锁 → :53 取一条 → :56 释放锁</span><br><span class="line">  └─ :62 transport_-&gt;Write(...)      ← 锁外！与主线程响应写竞争</span><br><span class="line">  ▼</span><br><span class="line">Stdio::Write()                        .cpp:23</span><br></pre></td></tr></table></figure>
+<p>这条链路是第六节那个洞的现场：<strong>通知线程写 <code>stdout</code> 时，主线程可能正持着 <code>output_mutex_</code> 写响应</strong>。锁保护了队列，没保护输出流。</p>
+<h3 id="链路三：退出时和-Server-交接"><a href="#链路三：退出时和-Server-交接" class="headerlink" title="链路三：退出时和 Server 交接"></a>链路三：退出时和 <code>Server</code> 交接</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line">① 客户端关管道</span><br><span class="line">   ▼</span><br><span class="line">Stdio::Read() 返回 &#123;0, &quot;&quot;&#125;            .cpp:19</span><br><span class="line">   ▼</span><br><span class="line">Server.cpp:98 → isStopping_ = true → break</span><br><span class="line">   ▼</span><br><span class="line">Connect 返回 true                      Server.cpp:121</span><br><span class="line">   ▼</span><br><span class="line">main.cpp:343  if (g_stopRequested) 打一行提示（EOF 路径不会命中）</span><br><span class="line">   ▼</span><br><span class="line">main.cpp:347  loader-&gt;StopWatching()</span><br><span class="line">main.cpp:348  loader-&gt;UnloadPlugins()</span><br><span class="line">main.cpp:350  server-&gt;IsValid()        Server.h:38  transport_ != nullptr</span><br><span class="line">main.cpp:351  server-&gt;Stop()</span><br><span class="line">                 ├─ Server.cpp:188 isSyncCleaned_ 保证只跑一次</span><br><span class="line">                 ├─ :195 transport_-&gt;Stop()   ← Stdio 这里是空函数</span><br><span class="line">                 ├─ :196 transport_.reset()</span><br><span class="line">                 ├─ :200 writer_running_ = false</span><br><span class="line">                 └─ :202 join writer 线程</span><br></pre></td></tr></table></figure>
+<p>值得注意的是顺序：<code>Stop()</code> 里<strong>先</strong> <code>transport_-&gt;Stop()</code> 再停 writer 线程。对 Stdio 来说第一步是空的，所以时序上没有任何影响；但对 SSE&#x2F;HttpStream 来说，这一步会关监听。<strong>Stdio 在这个协议里的”停”从来不是主动动作，永远是”对面先松手”。</strong></p>
+<hr>
+<h2 id="十一、已知问题清单"><a href="#十一、已知问题清单" class="headerlink" title="十一、已知问题清单"></a>十一、已知问题清单</h2><h2 id="按”踩到的概率-×-后果”排序，全部来自实际源码：-问题-位置-后果-严重度-—-—-—-—-—-1-空行被当成断连-cpp-19-Server-cpp-98-一个多余的-n-关掉服务器-高-2-通知写-stdout-时没持锁-Server-cpp-56-vs-62-响应与通知交错，客户端解析崩-高-3-Write-失败不可知-cpp-22（返回-void）-管道断了服务器还回包，直到-SIGPIPE-打死进程-中-4-没有-max-message-size-cpp-14-超长行无限增长，bad-alloc-冲出-Connect-中-5-ReadAsync-优先级-bug-cpp-30-吞掉整个-stdin，返回-x01-垃圾-中（当前无人调用）-6-IsRunning-恒-true-h-14-谁按-while-IsRunning-写就是忙循环-中-7-Stop-空实现-h-13-无法中止阻塞中的-Read-中-8-ITransport-无虚析构-ITransport-h-25-现有用法安全，裸指针删除即-UB-低（隐患）-9-r-未剥离-cpp-13-CRLF-客户端可能带进解析噪音-低-10-未处理-SIGPIPE-main-cpp-82-客户端先死则服务器被信号杀死，清理不执行-中-11-line-未使用-while-break-cpp-8、-11–17-误导读者，-Wall-告警-低-12-std-flush-重复-cpp-23、-39-无功能影响-极低-13-GetVersion-与项目版本脱节-h-23-日志里-Stdio-v0-2-而项目是-0-8-0-极低（认知）-修的顺序建议：先-1、2（会真的让服务不可用），再-4、5（防住崩溃），3、10-一起改（错误回传-忽略-SIGPIPE），剩下是清洁工作。"><a href="#按”踩到的概率-×-后果”排序，全部来自实际源码：-问题-位置-后果-严重度-—-—-—-—-—-1-空行被当成断连-cpp-19-Server-cpp-98-一个多余的-n-关掉服务器-高-2-通知写-stdout-时没持锁-Server-cpp-56-vs-62-响应与通知交错，客户端解析崩-高-3-Write-失败不可知-cpp-22（返回-void）-管道断了服务器还回包，直到-SIGPIPE-打死进程-中-4-没有-max-message-size-cpp-14-超长行无限增长，bad-alloc-冲出-Connect-中-5-ReadAsync-优先级-bug-cpp-30-吞掉整个-stdin，返回-x01-垃圾-中（当前无人调用）-6-IsRunning-恒-true-h-14-谁按-while-IsRunning-写就是忙循环-中-7-Stop-空实现-h-13-无法中止阻塞中的-Read-中-8-ITransport-无虚析构-ITransport-h-25-现有用法安全，裸指针删除即-UB-低（隐患）-9-r-未剥离-cpp-13-CRLF-客户端可能带进解析噪音-低-10-未处理-SIGPIPE-main-cpp-82-客户端先死则服务器被信号杀死，清理不执行-中-11-line-未使用-while-break-cpp-8、-11–17-误导读者，-Wall-告警-低-12-std-flush-重复-cpp-23、-39-无功能影响-极低-13-GetVersion-与项目版本脱节-h-23-日志里-Stdio-v0-2-而项目是-0-8-0-极低（认知）-修的顺序建议：先-1、2（会真的让服务不可用），再-4、5（防住崩溃），3、10-一起改（错误回传-忽略-SIGPIPE），剩下是清洁工作。" class="headerlink" title="按”踩到的概率 × 后果”排序，全部来自实际源码：| # | 问题 | 位置 | 后果 | 严重度 || — | — | — | — | — || 1 | 空行被当成断连 | .cpp:19 + Server.cpp:98 | 一个多余的 \n 关掉服务器 | 高 || 2 | 通知写 stdout 时没持锁 | Server.cpp:56 vs :62 | 响应与通知交错，客户端解析崩 | 高 || 3 | Write() 失败不可知 | .cpp:22（返回 void） | 管道断了服务器还回包，直到 SIGPIPE 打死进程 | 中 || 4 | 没有 max_message_size | .cpp:14 | 超长行无限增长，bad_alloc 冲出 Connect | 中 || 5 | ReadAsync() 优先级 bug | .cpp:30 | 吞掉整个 stdin，返回 \x01 垃圾 | 中（当前无人调用） || 6 | IsRunning() 恒 true | .h:14 | 谁按 while(IsRunning) 写就是忙循环 | 中 || 7 | Stop() 空实现 | .h:13 | 无法中止阻塞中的 Read() | 中 || 8 | ITransport 无虚析构 | ITransport.h:25 | 现有用法安全，裸指针删除即 UB | 低（隐患） || 9 | \r 未剥离 | .cpp:13 | CRLF 客户端可能带进解析噪音 | 低 || 10 | 未处理 SIGPIPE | main.cpp:82 | 客户端先死则服务器被信号杀死，清理不执行 | 中 || 11 | line 未使用 &#x2F; while+break | .cpp:8、:11–17 | 误导读者，-Wall 告警 | 低 || 12 | std::flush 重复 | .cpp:23、:39 | 无功能影响 | 极低 || 13 | GetVersion() 与项目版本脱节 | .h:23 | 日志里 Stdio v0.2 而项目是 0.8.0 | 极低（认知） |修的顺序建议：先 1、2（会真的让服务不可用），再 4、5（防住崩溃），3、10 一起改（错误回传 + 忽略 SIGPIPE），剩下是清洁工作。"></a>按”踩到的概率 × 后果”排序，全部来自实际源码：<br>| # | 问题 | 位置 | 后果 | 严重度 |<br>| — | — | — | — | — |<br>| 1 | 空行被当成断连 | <code>.cpp:19</code> + <code>Server.cpp:98</code> | 一个多余的 <code>\n</code> 关掉服务器 | 高 |<br>| 2 | 通知写 <code>stdout</code> 时没持锁 | <code>Server.cpp:56</code> vs <code>:62</code> | 响应与通知交错，客户端解析崩 | 高 |<br>| 3 | <code>Write()</code> 失败不可知 | <code>.cpp:22</code>（返回 <code>void</code>） | 管道断了服务器还回包，直到 <code>SIGPIPE</code> 打死进程 | 中 |<br>| 4 | 没有 <code>max_message_size</code> | <code>.cpp:14</code> | 超长行无限增长，<code>bad_alloc</code> 冲出 <code>Connect</code> | 中 |<br>| 5 | <code>ReadAsync()</code> 优先级 bug | <code>.cpp:30</code> | 吞掉整个 <code>stdin</code>，返回 <code>\x01</code> 垃圾 | 中（当前无人调用） |<br>| 6 | <code>IsRunning()</code> 恒 <code>true</code> | <code>.h:14</code> | 谁按 <code>while(IsRunning)</code> 写就是忙循环 | 中 |<br>| 7 | <code>Stop()</code> 空实现 | <code>.h:13</code> | 无法中止阻塞中的 <code>Read()</code> | 中 |<br>| 8 | <code>ITransport</code> 无虚析构 | <code>ITransport.h:25</code> | 现有用法安全，裸指针删除即 UB | 低（隐患） |<br>| 9 | <code>\r</code> 未剥离 | <code>.cpp:13</code> | CRLF 客户端可能带进解析噪音 | 低 |<br>| 10 | 未处理 <code>SIGPIPE</code> | <code>main.cpp:82</code> | 客户端先死则服务器被信号杀死，清理不执行 | 中 |<br>| 11 | <code>line</code> 未使用 &#x2F; <code>while+break</code> | <code>.cpp:8</code>、<code>:11–17</code> | 误导读者，<code>-Wall</code> 告警 | 低 |<br>| 12 | <code>std::flush</code> 重复 | <code>.cpp:23</code>、<code>:39</code> | 无功能影响 | 极低 |<br>| 13 | <code>GetVersion()</code> 与项目版本脱节 | <code>.h:23</code> | 日志里 <code>Stdio v0.2</code> 而项目是 <code>0.8.0</code> | 极低（认知） |<br>修的顺序建议：先 1、2（会真的让服务不可用），再 4、5（防住崩溃），3、10 一起改（错误回传 + 忽略 <code>SIGPIPE</code>），剩下是清洁工作。</h2><h2 id="索引"><a href="#索引" class="headerlink" title="索引"></a>索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>src/interface/ITransport.h:9–25</code></td>
+<td>抽象基类，十个纯虚函数；<strong>没有虚析构</strong></td>
+</tr>
+<tr>
+<td><code>src/interface/ITransport.h:15</code></td>
+<td><code>Read()</code> 返回 <code>pair&lt;size_t, std::string&gt;</code></td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:8</code></td>
+<td><code>class Stdio : public vx::ITransport</code></td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:10</code></td>
+<td><code>Stdio() = default;</code></td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:12</code></td>
+<td><code>Start()</code> 恒 <code>true</code>（注释：系统已初始化）</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:13</code></td>
+<td><code>Stop()</code> 空实现</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:14</code></td>
+<td><code>IsRunning()</code> 恒 <code>true</code>，全项目无调用点</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:22</code></td>
+<td><code>GetName()</code> → <code>&quot;Stdio&quot;</code>（大写 S）</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:23</code></td>
+<td><code>GetVersion()</code> → <code>&quot;0.2&quot;</code></td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.h:24</code></td>
+<td><code>GetPort()</code> → <code>0</code>，无端口</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:7–20</code></td>
+<td><code>Read()</code> 全文</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:8</code></td>
+<td><code>std::string line;</code> 未使用</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:11–17</code></td>
+<td><code>while(true)&#123;...break;&#125;</code> 装饰性循环</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:13</code></td>
+<td><code>getc(stdin)</code> 到 <code>\n</code>，消息边界所在</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:14</code></td>
+<td>逐字节 append，<strong>无长度上限</strong></td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:19</code></td>
+<td>返回 <code>&#123;length, json_data&#125;</code>，长度冗余</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:22–24</code></td>
+<td><code>Write()</code> 三行</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:23</code></td>
+<td><code>cout &lt;&lt; data &lt;&lt; endl &lt;&lt; flush</code>，<code>flush</code> 重复</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:26–35</code></td>
+<td><code>ReadAsync()</code>，当前无调用点</td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:30</code></td>
+<td><strong>运算符优先级 bug</strong>：<code>c = (getc(...) != EOF)</code></td>
+</tr>
+<tr>
+<td><code>src/transport/StdioTransport.cpp:37–41</code></td>
+<td><code>WriteAsync()</code>，按值捕获正确</td>
+</tr>
+<tr>
+<td><code>src/main.cpp:44–45</code></td>
+<td>关于 SIGINT 中断 <code>read()</code> 的注释（需打折扣）</td>
+</tr>
+<tr>
+<td><code>src/main.cpp:53–58</code></td>
+<td><code>stop_handler</code>，只置标志 + <code>RequestStop()</code></td>
+</tr>
+<tr>
+<td><code>src/main.cpp:82</code></td>
+<td><code>signal(SIGINT, stop_handler)</code>，未装 <code>SIGPIPE</code></td>
+</tr>
+<tr>
+<td><code>src/main.cpp:120–126</code></td>
+<td>三选一，<code>else</code> 分支 &#x3D; Stdio（默认）</td>
+</tr>
+<tr>
+<td><code>src/main.cpp:140–141</code></td>
+<td>AixLog 只装文件 sink，<code>stdout</code> 保持纯净</td>
+</tr>
+<tr>
+<td><code>src/main.cpp:152</code></td>
+<td>banner 里打印 <code>GetName/GetVersion/GetPort</code></td>
+</tr>
+<tr>
+<td><code>src/main.cpp:339</code></td>
+<td><code>server-&gt;Connect(transport)</code>，同步路径</td>
+</tr>
+<tr>
+<td><code>src/main.cpp:347–352</code></td>
+<td>退出清理顺序</td>
+</tr>
+<tr>
+<td><code>src/server/Server.cpp:39–73</code></td>
+<td><code>WriterLoop</code>：<code>:44</code> 持锁取队列，<code>:56</code> 释放，<code>:62</code> 无锁写</td>
+</tr>
+<tr>
+<td><code>src/server/Server.cpp:94–119</code></td>
+<td><code>Connect</code> 主循环</td>
+</tr>
+<tr>
+<td><code>src/server/Server.cpp:98</code></td>
+<td><code>&#123;0, &quot;&quot;&#125;</code> 判定为断连（空行的误伤点）</td>
+</tr>
+<tr>
+<td><code>src/server/Server.cpp:111–113</code></td>
+<td>主循环持 <code>output_mutex_</code> 写响应</td>
+</tr>
+<tr>
+<td><code>src/server/Server.cpp:117</code></td>
+<td>解析错误累计，&gt; 50 次 <code>return false</code></td>
+</tr>
+<tr>
+<td><code>src/server/Server.cpp:147</code></td>
+<td><code>ReadAsync()</code> 的唯一调用点（在无人调用的 <code>ConnectAsync</code> 里）</td>
+</tr>
+<tr>
+<td><code>src/server/Server.cpp:195</code></td>
+<td><code>transport_-&gt;Stop()</code>，对 Stdio 是空转</td>
+</tr>
+<tr>
+<td><code>src/server/Server.h:16</code></td>
+<td><code>#define MAX_PARSER_ERRORS 50</code></td>
+</tr>
+<tr>
+<td><code>src/server/Server.h:38</code></td>
+<td><code>IsValid()</code> → <code>transport_ != nullptr</code></td>
+</tr>
+<tr>
+<td><code>src/server/Server.h:84</code></td>
+<td><code>output_mutex_</code>，注释称”保护队列和传输写入”（实际只保护了队列）</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>Stdio 传输把 MCP 的通路压成了两个动作：**<code>getc</code> 读到 <code>\n</code> 就是一条消息，<code>cout</code> 加换行加 flush 就是一次回答。**<br>它三个生命周期函数全是空壳，因为没有状态可管；它的并发安全全外包给了 <code>Server</code> 的 <code>output_mutex_</code>，而那个外包有一个写通知时不在锁内的缝。<br>所以读这一层要记住的不是代码（一共 43 行），而是它的两条铁律：**<code>stdout</code> 只能有协议字节，一条消息必须以换行收尾**——违反任何一条，客户端看到的就不是 JSON 了。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/mcp-server/stdio/">http://example.com/mcp-server/stdio/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a><a class="post-meta__tags" href="/tags/MCP/">MCP</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/mcp-server/sse/" title="SSE 传输：一条长连接顶住两个方向"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">SSE 传输：一条长连接顶住两个方向</div></div><div class="info-2"><div class="info-item-1">src/transport/SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()/Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST /message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET /sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugin-api/" title="PluginAPI 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">PluginAPI 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin / DestroyPlugin，宿主只从这两个符号进来  这份头文件既是”插件怎么自我介绍”，也是”宿主能问插件什么”。它不包含任何实现，也不引用项目的其他头文件——这一点很关键，见第二节。  一、它在整个项目里的位置123456789101112131415161718192021main.cpp   │ 六个 OverrideCallback   ▼Server ──► functionMap ──► 回调 ──► PluginsLoader::GetPluginsSnapshot()                                         │                            ...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/mcp-server/base64/" title="MCPBuilder 中的 Base64 详解"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">MCPBuilder 中的 Base64 详解</div></div><div class="info-2"><div class="info-item-1">MCPBuilder::ImageContent &#x2F; AudioContent 做的事可以压成一句话：把一串二进制字节，变成能塞进 JSON 的可打印文本。 12345678static json ImageContent(const std::vector&lt;uint8_t&gt;&amp; data, const std::string&amp; mimeType) &#123;    auto b64 = base64::encode_into&lt;std::string&gt;(data.begin(), data.end());    return json::object(&#123;        &#123;&quot;type&quot;,     &quot;image&quot;&#125;,        &#123;&quot;mimeType&quot;, mimeType&#125;,        &#123;&quot;data&quot;,     b64&#125;    &#125;);&#125;  五行代码，背后是三个问...</div></div></div></a><a class="pagination-related" href="/mcp-server/server/" title="Server 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">Server 技术文档</div></div><div class="info-2"><div class="info-item-1">Server 的职责可以压成一句话：把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。 它自己不做业务，只做三件事： 123① 查表：这个 method 归谁回答          → functionMap（22 项）② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop③ 收发：和对面的传输层交换字符串       → transport_（ITransport）  全文按函数组织：先看成员地图和线程模型，然后把 Server.cpp 的 30 个函数逐个讲一遍——每个函数回答四个问题：谁调它、它读什么、它写什么、哪里会坏。  一、它在整个项目里的位置1234567891011121314151617181920                     main.cpp                        │  OverrideCallback × 6                        ▼┌─────────────────────────────────────...</div></div></div></a><a class="pagination-related" href="/mcp-server/main/" title="main 函数与整个项目串联"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">main 函数与整个项目串联</div></div><div class="info-2"><div class="info-item-1">src/main.cpp 一共 357 行，但去掉 include、两个全局对象和六个回调 lambda 之后，真正的”骨架”只有八段，源码里用一排 ==== 注释把它们切开了。理解 main 的最好方式：它不做协议、不解析 JSON-RPC、不拼响应，只负责把四个零件按正确顺序装到一起，然后把控制权交给 server-&gt;Connect()。123456789101112131415      ┌──────────────────────────────────────────┐      │              main.cpp（装配线）           │      │  选传输 → 建日志 → 装插件 → 挂回调 → 阻塞 │      └───┬──────────────┬──────────────┬────────┘          │              │              │┌─────────▼───┐  ┌───────▼──────┐  ┌────▼─────────┐│  Transport  │  │    Serv...</div></div></div></a><a class="pagination-related" href="/mcp-server/cmake/" title="CMakeLists 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">CMakeLists 技术文档</div></div><div class="info-2"><div class="info-item-1">CMakeLists.txt 的职责可以压成一句话：它把 6 个 .cpp 变成 1 个可执行文件，再把 5 个 .cpp 变成 5 个共享库。 理解它要区分三个时刻，很多”为什么这样写”的答案都在这个区分里： 123配置期（configure）  CMake 读 CMakeLists，检查工具链、生成 version.h、查依赖、登记目标生成期（generate）   写出 Makefile / build.ninja / compile_commands.json构建期（build）      make/ninja 调编译器，产出 mcp_server 和 5 个 .so  configure_file、find_package、add_subdirectory 发生在配置期；set(CMAKE_CXX_STANDARD 20) 影响的是构建期命令行；而 add_library(... SHARED) 到构建期才真正 gcc -shared。  一、整体结构123456789101112131415161718192021222324252627CMakeLists.txt（...</div></div></div></a><a class="pagination-related" href="/mcp-server/sse/" title="SSE 传输：一条长连接顶住两个方向"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">SSE 传输：一条长连接顶住两个方向</div></div><div class="info-2"><div class="info-item-1">src/transport/SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()/Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST /message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET /sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugins-loader/" title="PluginsLoader 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginsLoader 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginsLoader 的职责可以压成一句话：把磁盘上的 .so 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。 理解它要抓住三件事： 123① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交  前两件事决定”插件怎么活起来”，第三件事决定”热插拔为什么不会把请求线程搞崩”。  一、它在整个项目里的位置12345678910111213141516171819                  main.cpp                     │     ┌───────────────┼────────────────┐     │               │                │LoadPlugins     StartWatching    GetPluginsSnapshot     │               │             ...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#src-transport-StdioTransport-h-%E5%8F%AA%E6%9C%89-30-%E8%A1%8C%EF%BC%8C-cpp-%E5%8F%AA%E6%9C%89-43-%E8%A1%8C%EF%BC%8C%E4%B8%A4%E4%B8%AA%E6%96%87%E4%BB%B6%E5%8A%A0%E8%B5%B7%E6%9D%A5%E6%AF%94-Server-Connect-%E4%B8%80%E4%B8%AA%E5%87%BD%E6%95%B0%E8%BF%98%E7%9F%AD%E3%80%82%E5%AE%83%E7%9A%84%E8%81%8C%E8%B4%A3%E5%8F%AF%E4%BB%A5%E5%8E%8B%E6%88%90%E4%B8%80%E5%8F%A5%E8%AF%9D%EF%BC%9A%E6%8A%8A-stdin-%E4%B8%8A%E7%9A%84%E4%B8%80%E8%A1%8C%E5%AD%97%E8%8A%82%E8%AF%BB%E6%88%90%E4%B8%80%E4%B8%AA-std-string%EF%BC%8C%E6%8A%8A-std-string-%E5%8A%A0%E4%B8%AA%E6%8D%A2%E8%A1%8C%E5%86%99%E5%9B%9E-stdout%EF%BC%8C%E5%88%AB%E7%9A%84%E4%B8%80%E6%A6%82%E4%B8%8D%E7%AE%A1%E3%80%82%E8%AE%B0%E4%BD%8F%E4%B8%89%E4%BB%B6%E4%BA%8B%E5%B0%B1%E5%A4%9F%E7%94%A8%E4%BA%86%EF%BC%9A%E2%91%A0-%E5%AE%83%E6%98%AF%E4%B8%89%E7%A7%8D%E4%BC%A0%E8%BE%93%E9%87%8C%E7%9A%84%E9%BB%98%E8%AE%A4%E9%80%89%E9%A1%B9%EF%BC%88%E4%B8%8D%E5%8A%A0-s-t-%E5%B0%B1%E6%98%AF%E5%AE%83%EF%BC%89%EF%BC%8C%E4%B9%9F%E6%98%AF%E5%94%AF%E4%B8%80%E4%B8%8D%E7%A2%B0-socket-%E7%9A%84%E4%B8%80%E4%B8%AA%EF%BC%9B%E2%91%A1-%E5%AE%83%E7%9A%84%E2%80%9D%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%E2%80%9D%E6%98%AF%E5%81%87%E7%9A%84%E2%80%94%E2%80%94Start-Stop-IsRunning-%E9%83%BD%E4%B8%8D%E6%94%B9%E5%86%99%E4%BB%BB%E4%BD%95%E6%88%90%E5%91%98%EF%BC%8C%E5%9B%A0%E4%B8%BA%E7%AE%A1%E9%81%93%E7%9A%84%E7%94%9F%E6%AD%BB%E7%94%B1%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F%E5%92%8C%E7%88%B6%E8%BF%9B%E7%A8%8B%E5%86%B3%E5%AE%9A%EF%BC%9B%E2%91%A2-%E5%AE%83%E6%B2%A1%E6%9C%89%E4%BB%BB%E4%BD%95%E9%94%81%EF%BC%8C%E6%89%80%E6%9C%89%E5%B9%B6%E5%8F%91%E5%AE%89%E5%85%A8%E9%83%BD%E9%9D%A0%E4%B8%8A%E5%B1%82-Server-%E7%9A%84-output-mutex-%E5%85%9C%E7%9D%80%EF%BC%8C%E8%80%8C%E8%BF%99%E4%B8%AA%E5%85%9C%E6%B3%95%E6%9C%89%E4%B8%AA%E6%B4%9E%EF%BC%88%E7%AC%AC%E4%BA%94%E8%8A%82%E8%AE%B2%EF%BC%89%E3%80%82%E6%9C%AC%E5%B1%82%E7%9A%84%E5%85%A8%E9%83%A8%E4%BB%A3%E7%A0%81%E5%B0%B1%E8%BF%99%E4%BA%9B%E8%A1%8C%EF%BC%8C%E5%90%8E%E9%9D%A2%E6%8C%89%E6%BA%90%E7%A0%81%E9%A1%BA%E5%BA%8F%E4%B8%80%E6%AE%B5%E6%AE%B5%E6%8B%86%EF%BC%9A-%E4%BD%8D%E7%BD%AE-%E5%86%85%E5%AE%B9-%E2%80%94-%E2%80%94-StdioTransport-h-8-class-Stdio-public-vx-ITransport-StdioTransport-h-10-Stdio-default-StdioTransport-h-12%E2%80%9314-Start-Stop-IsRunning-%E4%B8%89%E4%B8%AA%E5%86%85%E8%81%94%E5%AE%9E%E7%8E%B0-StdioTransport-h-22%E2%80%9324-GetName-GetVersion-GetPort-StdioTransport-cpp-7%E2%80%9320-Read-%EF%BC%8C%E9%80%90%E5%AD%97%E8%8A%82-getc-stdin-StdioTransport-cpp-22%E2%80%9324-Write-%EF%BC%8Ccout-data-endl-flush"><span class="toc-number">1.</span> <span class="toc-text">src&#x2F;transport&#x2F;StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t 就是它），也是唯一不碰 socket 的一个；② 它的”生命周期”是假的——Start&#x2F;Stop&#x2F;IsRunning 都不改写任何成员，因为管道的生死由操作系统和父进程决定；③ 它没有任何锁，所有并发安全都靠上层 Server 的 output_mutex_ 兜着，而这个兜法有个洞（第五节讲）。1234567891011121314151617181920          ┌──────────────────────────────────────────┐          │              main.cpp（装配线）           │          │   -s → SSE   -t → HttpStream   默认 → Stdio│          └───────────────────┬──────────────────────┘                              │ shared_ptr&lt;ITransport&gt;          ┌───────────────────▼──────────────────────┐          │            vx::ITransport                 │          │  Start&#x2F;Stop&#x2F;IsRunning&#x2F;Read&#x2F;Write&#x2F;... ×10  │          └───┬──────────────┬───────────────┬───────┘              │              │               │      ┌───────▼─────┐ ┌──────▼──────┐ ┌──────▼────────┐      │  Stdio      │ │  SSE        │ │  HttpStream   │      │  stdin&#x2F;out  │ │  httplib    │ │  httplib      │      │  无线程     │ │  +线程      │ │  +session     │      └───────┬─────┘ └─────────────┘ └───────────────┘              │┌─────────────▼──────────────┐│  进程的 fd 0 &#x2F; fd 1         ││  （由父进程 fork+pipe 提供）│└────────────────────────────┘本层的全部代码就这些行，后面按源码顺序一段段拆：| 位置 | 内容 || — | — || StdioTransport.h:8 | class Stdio : public vx::ITransport || StdioTransport.h:10 | Stdio() &#x3D; default; || StdioTransport.h:12–14 | Start &#x2F; Stop &#x2F; IsRunning 三个内联实现 || StdioTransport.h:22–24 | GetName &#x2F; GetVersion &#x2F; GetPort || StdioTransport.cpp:7–20 | Read()，逐字节 getc(stdin) || StdioTransport.cpp:22–24 | Write()，cout &lt;&lt; data &lt;&lt; endl &lt;&lt; flush || StdioTransport.cpp:26–35 | ReadAsync()，std::async 包一份读逻辑 || StdioTransport.cpp:37–41 | WriteAsync()，std::async 包一份写逻辑 |</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E4%B8%89%E7%A7%8D%E4%BC%A0%E8%BE%93%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">2.</span> <span class="toc-text">一、它在三种传输里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81ITransport-%E5%A5%91%E7%BA%A6%E4%B8%8E%E5%8D%81%E4%B8%AA%E5%87%BD%E6%95%B0"><span class="toc-number">3.</span> <span class="toc-text">二、ITransport 契约与十个函数</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81Start-Stop-IsRunning%EF%BC%9A%E4%B8%89%E4%B8%AA%E5%81%87%E5%8A%A8%E4%BD%9C"><span class="toc-number">4.</span> <span class="toc-text">三、Start &#x2F; Stop &#x2F; IsRunning：三个假动作</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81Read-%EF%BC%9A%E4%B8%80%E6%AC%A1-getc-%E4%B8%80%E6%9D%A1%E6%B6%88%E6%81%AF"><span class="toc-number">5.</span> <span class="toc-text">四、Read()：一次 getc 一条消息</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%83%E6%98%AF%E6%80%8E%E4%B9%88%E9%98%BB%E5%A1%9E%E7%9A%84"><span class="toc-number">5.1.</span> <span class="toc-text">它是怎么阻塞的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E6%B6%88%E6%81%AF%E8%BE%B9%E7%95%8C%E6%98%AF-n"><span class="toc-number">5.2.</span> <span class="toc-text">为什么消息边界是 \n</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%94%E5%9B%9E%E5%80%BC-size-t-std-string"><span class="toc-number">5.3.</span> <span class="toc-text">返回值 {size_t, std::string}</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#EOF-%E6%80%8E%E4%B9%88%E5%A4%84%E7%90%86%EF%BC%9A%E4%B8%A4%E7%A7%8D-EOF%EF%BC%8C%E4%B8%80%E4%B8%AA%E5%9D%91"><span class="toc-number">5.4.</span> <span class="toc-text">EOF 怎么处理：两种 EOF，一个坑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E4%B8%80%EF%BC%9A%E7%A9%BA%E8%A1%8C%E4%BC%9A%E7%9B%B4%E6%8E%A5%E5%85%B3%E6%8E%89%E6%9C%8D%E5%8A%A1%E5%99%A8"><span class="toc-number">5.5.</span> <span class="toc-text">坑一：空行会直接关掉服务器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E4%BA%8C%EF%BC%9ACRLF-%E4%B8%8D%E8%A2%AB%E8%AF%86%E5%88%AB"><span class="toc-number">5.6.</span> <span class="toc-text">坑二：CRLF 不被识别</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E4%B8%89%EF%BC%9A%E6%B2%A1%E6%9C%89%E4%BB%BB%E4%BD%95%E9%95%BF%E5%BA%A6%E4%B8%8A%E9%99%90"><span class="toc-number">5.7.</span> <span class="toc-text">坑三：没有任何长度上限</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E5%9B%9B%EF%BC%9A%E4%B8%8D%E6%98%AF%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8%E7%9A%84"><span class="toc-number">5.8.</span> <span class="toc-text">坑四：不是线程安全的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%82%A3%E4%B8%A4%E4%B8%AA%E5%A4%9A%E4%BD%99%E7%9A%84%E4%B8%9C%E8%A5%BF"><span class="toc-number">5.9.</span> <span class="toc-text">那两个多余的东西</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81Write-%EF%BC%9A%E4%B8%80%E6%9D%A1-JSON-%E6%8D%A2%E8%A1%8C-flush"><span class="toc-number">6.</span> <span class="toc-text">五、Write()：一条 JSON + 换行 + flush</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E5%86%99%E9%94%81%EF%BC%9Aoutput-mutex-%E4%B8%8E%E4%B8%80%E4%B8%AA%E6%BC%8F%E6%8E%89%E7%9A%84%E8%BE%B9%E7%95%8C"><span class="toc-number">7.</span> <span class="toc-text">六、写锁：output_mutex_ 与一个漏掉的边界</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E6%97%A5%E5%BF%97%E4%B8%BA%E4%BB%80%E4%B9%88%E5%BF%85%E9%A1%BB%E7%BB%95%E5%BC%80-stdout"><span class="toc-number">8.</span> <span class="toc-text">七、日志为什么必须绕开 stdout</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E4%B8%A4%E4%B8%AA%E5%BC%82%E6%AD%A5%E5%87%BD%E6%95%B0%EF%BC%9A%E4%B8%80%E4%BB%BD%E6%B2%A1%E4%BA%BA%E8%B0%83%E7%94%A8%E7%9A%84%E4%BB%A3%E7%A0%81"><span class="toc-number">9.</span> <span class="toc-text">八、两个异步函数：一份没人调用的代码</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#ReadAsync-%EF%BC%88-cpp-26%E2%80%9335%EF%BC%89"><span class="toc-number">9.1.</span> <span class="toc-text">ReadAsync()（.cpp:26–35）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#WriteAsync-%EF%BC%88-cpp-37%E2%80%9341%EF%BC%89"><span class="toc-number">9.2.</span> <span class="toc-text">WriteAsync()（.cpp:37–41）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E4%B8%89%E6%9D%A1%E9%80%80%E5%87%BA%E8%B7%AF%E5%BE%84"><span class="toc-number">10.</span> <span class="toc-text">九、三条退出路径</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%AF%E5%BE%84-%E2%91%A0%EF%BC%9AEOF"><span class="toc-number">10.1.</span> <span class="toc-text">路径 ①：EOF</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%AF%E5%BE%84-%E2%91%A1%EF%BC%9ACtrl-C%E3%80%81SIGINT-%E4%B8%8E-EINTR"><span class="toc-number">10.2.</span> <span class="toc-text">路径 ②：Ctrl+C、SIGINT 与 EINTR</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%AF%E5%BE%84-%E2%91%A2%EF%BC%9ASIGPIPE%E2%80%94%E2%80%94%E6%9C%80%E5%AE%89%E9%9D%99%E7%9A%84%E4%B8%80%E7%A7%8D%E6%AD%BB%E6%B3%95"><span class="toc-number">10.3.</span> <span class="toc-text">路径 ③：SIGPIPE——最安静的一种死法</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">11.</span> <span class="toc-text">十、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%80%EF%BC%9A%E6%AD%A3%E5%B8%B8%E7%9A%84-tools-call"><span class="toc-number">11.1.</span> <span class="toc-text">链路一：正常的 tools&#x2F;call</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%BA%8C%EF%BC%9A%E6%8F%92%E4%BB%B6%E4%B8%BB%E5%8A%A8%E6%8E%A8%E9%80%9A%E7%9F%A5%EF%BC%88%E5%B9%B6%E5%8F%91%E5%86%99%E7%9A%84%E7%8E%B0%E5%9C%BA%EF%BC%89"><span class="toc-number">11.2.</span> <span class="toc-text">链路二：插件主动推通知（并发写的现场）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%89%EF%BC%9A%E9%80%80%E5%87%BA%E6%97%B6%E5%92%8C-Server-%E4%BA%A4%E6%8E%A5"><span class="toc-number">11.3.</span> <span class="toc-text">链路三：退出时和 Server 交接</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98%E6%B8%85%E5%8D%95"><span class="toc-number">12.</span> <span class="toc-text">十一、已知问题清单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8C%89%E2%80%9D%E8%B8%A9%E5%88%B0%E7%9A%84%E6%A6%82%E7%8E%87-%C3%97-%E5%90%8E%E6%9E%9C%E2%80%9D%E6%8E%92%E5%BA%8F%EF%BC%8C%E5%85%A8%E9%83%A8%E6%9D%A5%E8%87%AA%E5%AE%9E%E9%99%85%E6%BA%90%E7%A0%81%EF%BC%9A-%E9%97%AE%E9%A2%98-%E4%BD%8D%E7%BD%AE-%E5%90%8E%E6%9E%9C-%E4%B8%A5%E9%87%8D%E5%BA%A6-%E2%80%94-%E2%80%94-%E2%80%94-%E2%80%94-%E2%80%94-1-%E7%A9%BA%E8%A1%8C%E8%A2%AB%E5%BD%93%E6%88%90%E6%96%AD%E8%BF%9E-cpp-19-Server-cpp-98-%E4%B8%80%E4%B8%AA%E5%A4%9A%E4%BD%99%E7%9A%84-n-%E5%85%B3%E6%8E%89%E6%9C%8D%E5%8A%A1%E5%99%A8-%E9%AB%98-2-%E9%80%9A%E7%9F%A5%E5%86%99-stdout-%E6%97%B6%E6%B2%A1%E6%8C%81%E9%94%81-Server-cpp-56-vs-62-%E5%93%8D%E5%BA%94%E4%B8%8E%E9%80%9A%E7%9F%A5%E4%BA%A4%E9%94%99%EF%BC%8C%E5%AE%A2%E6%88%B7%E7%AB%AF%E8%A7%A3%E6%9E%90%E5%B4%A9-%E9%AB%98-3-Write-%E5%A4%B1%E8%B4%A5%E4%B8%8D%E5%8F%AF%E7%9F%A5-cpp-22%EF%BC%88%E8%BF%94%E5%9B%9E-void%EF%BC%89-%E7%AE%A1%E9%81%93%E6%96%AD%E4%BA%86%E6%9C%8D%E5%8A%A1%E5%99%A8%E8%BF%98%E5%9B%9E%E5%8C%85%EF%BC%8C%E7%9B%B4%E5%88%B0-SIGPIPE-%E6%89%93%E6%AD%BB%E8%BF%9B%E7%A8%8B-%E4%B8%AD-4-%E6%B2%A1%E6%9C%89-max-message-size-cpp-14-%E8%B6%85%E9%95%BF%E8%A1%8C%E6%97%A0%E9%99%90%E5%A2%9E%E9%95%BF%EF%BC%8Cbad-alloc-%E5%86%B2%E5%87%BA-Connect-%E4%B8%AD-5-ReadAsync-%E4%BC%98%E5%85%88%E7%BA%A7-bug-cpp-30-%E5%90%9E%E6%8E%89%E6%95%B4%E4%B8%AA-stdin%EF%BC%8C%E8%BF%94%E5%9B%9E-x01-%E5%9E%83%E5%9C%BE-%E4%B8%AD%EF%BC%88%E5%BD%93%E5%89%8D%E6%97%A0%E4%BA%BA%E8%B0%83%E7%94%A8%EF%BC%89-6-IsRunning-%E6%81%92-true-h-14-%E8%B0%81%E6%8C%89-while-IsRunning-%E5%86%99%E5%B0%B1%E6%98%AF%E5%BF%99%E5%BE%AA%E7%8E%AF-%E4%B8%AD-7-Stop-%E7%A9%BA%E5%AE%9E%E7%8E%B0-h-13-%E6%97%A0%E6%B3%95%E4%B8%AD%E6%AD%A2%E9%98%BB%E5%A1%9E%E4%B8%AD%E7%9A%84-Read-%E4%B8%AD-8-ITransport-%E6%97%A0%E8%99%9A%E6%9E%90%E6%9E%84-ITransport-h-25-%E7%8E%B0%E6%9C%89%E7%94%A8%E6%B3%95%E5%AE%89%E5%85%A8%EF%BC%8C%E8%A3%B8%E6%8C%87%E9%92%88%E5%88%A0%E9%99%A4%E5%8D%B3-UB-%E4%BD%8E%EF%BC%88%E9%9A%90%E6%82%A3%EF%BC%89-9-r-%E6%9C%AA%E5%89%A5%E7%A6%BB-cpp-13-CRLF-%E5%AE%A2%E6%88%B7%E7%AB%AF%E5%8F%AF%E8%83%BD%E5%B8%A6%E8%BF%9B%E8%A7%A3%E6%9E%90%E5%99%AA%E9%9F%B3-%E4%BD%8E-10-%E6%9C%AA%E5%A4%84%E7%90%86-SIGPIPE-main-cpp-82-%E5%AE%A2%E6%88%B7%E7%AB%AF%E5%85%88%E6%AD%BB%E5%88%99%E6%9C%8D%E5%8A%A1%E5%99%A8%E8%A2%AB%E4%BF%A1%E5%8F%B7%E6%9D%80%E6%AD%BB%EF%BC%8C%E6%B8%85%E7%90%86%E4%B8%8D%E6%89%A7%E8%A1%8C-%E4%B8%AD-11-line-%E6%9C%AA%E4%BD%BF%E7%94%A8-while-break-cpp-8%E3%80%81-11%E2%80%9317-%E8%AF%AF%E5%AF%BC%E8%AF%BB%E8%80%85%EF%BC%8C-Wall-%E5%91%8A%E8%AD%A6-%E4%BD%8E-12-std-flush-%E9%87%8D%E5%A4%8D-cpp-23%E3%80%81-39-%E6%97%A0%E5%8A%9F%E8%83%BD%E5%BD%B1%E5%93%8D-%E6%9E%81%E4%BD%8E-13-GetVersion-%E4%B8%8E%E9%A1%B9%E7%9B%AE%E7%89%88%E6%9C%AC%E8%84%B1%E8%8A%82-h-23-%E6%97%A5%E5%BF%97%E9%87%8C-Stdio-v0-2-%E8%80%8C%E9%A1%B9%E7%9B%AE%E6%98%AF-0-8-0-%E6%9E%81%E4%BD%8E%EF%BC%88%E8%AE%A4%E7%9F%A5%EF%BC%89-%E4%BF%AE%E7%9A%84%E9%A1%BA%E5%BA%8F%E5%BB%BA%E8%AE%AE%EF%BC%9A%E5%85%88-1%E3%80%812%EF%BC%88%E4%BC%9A%E7%9C%9F%E7%9A%84%E8%AE%A9%E6%9C%8D%E5%8A%A1%E4%B8%8D%E5%8F%AF%E7%94%A8%EF%BC%89%EF%BC%8C%E5%86%8D-4%E3%80%815%EF%BC%88%E9%98%B2%E4%BD%8F%E5%B4%A9%E6%BA%83%EF%BC%89%EF%BC%8C3%E3%80%8110-%E4%B8%80%E8%B5%B7%E6%94%B9%EF%BC%88%E9%94%99%E8%AF%AF%E5%9B%9E%E4%BC%A0-%E5%BF%BD%E7%95%A5-SIGPIPE%EF%BC%89%EF%BC%8C%E5%89%A9%E4%B8%8B%E6%98%AF%E6%B8%85%E6%B4%81%E5%B7%A5%E4%BD%9C%E3%80%82"><span class="toc-number">13.</span> <span class="toc-text">按”踩到的概率 × 后果”排序，全部来自实际源码：| # | 问题 | 位置 | 后果 | 严重度 || — | — | — | — | — || 1 | 空行被当成断连 | .cpp:19 + Server.cpp:98 | 一个多余的 \n 关掉服务器 | 高 || 2 | 通知写 stdout 时没持锁 | Server.cpp:56 vs :62 | 响应与通知交错，客户端解析崩 | 高 || 3 | Write() 失败不可知 | .cpp:22（返回 void） | 管道断了服务器还回包，直到 SIGPIPE 打死进程 | 中 || 4 | 没有 max_message_size | .cpp:14 | 超长行无限增长，bad_alloc 冲出 Connect | 中 || 5 | ReadAsync() 优先级 bug | .cpp:30 | 吞掉整个 stdin，返回 \x01 垃圾 | 中（当前无人调用） || 6 | IsRunning() 恒 true | .h:14 | 谁按 while(IsRunning) 写就是忙循环 | 中 || 7 | Stop() 空实现 | .h:13 | 无法中止阻塞中的 Read() | 中 || 8 | ITransport 无虚析构 | ITransport.h:25 | 现有用法安全，裸指针删除即 UB | 低（隐患） || 9 | \r 未剥离 | .cpp:13 | CRLF 客户端可能带进解析噪音 | 低 || 10 | 未处理 SIGPIPE | main.cpp:82 | 客户端先死则服务器被信号杀死，清理不执行 | 中 || 11 | line 未使用 &#x2F; while+break | .cpp:8、:11–17 | 误导读者，-Wall 告警 | 低 || 12 | std::flush 重复 | .cpp:23、:39 | 无功能影响 | 极低 || 13 | GetVersion() 与项目版本脱节 | .h:23 | 日志里 Stdio v0.2 而项目是 0.8.0 | 极低（认知） |修的顺序建议：先 1、2（会真的让服务不可用），再 4、5（防住崩溃），3、10 一起改（错误回传 + 忽略 SIGPIPE），剩下是清洁工作。</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%B4%A2%E5%BC%95"><span class="toc-number">14.</span> <span class="toc-text">索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">15.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

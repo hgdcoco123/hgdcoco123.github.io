@@ -1,0 +1,465 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>PluginAPI 技术文档 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin &#x2F; DestroyPlugin，宿主只从">
+<meta property="og:type" content="article">
+<meta property="og:title" content="PluginAPI 技术文档">
+<meta property="og:url" content="http://example.com/mcp-server/plugin-api/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin &#x2F; DestroyPlugin，宿主只从">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:06:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.949Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="源码分析">
+<meta property="article:tag" content="MCP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "PluginAPI 技术文档",
+  "url": "http://example.com/mcp-server/plugin-api/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:06:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.949Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/mcp-server/plugin-api/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'PluginAPI 技术文档',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">PluginAPI 技术文档</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">PluginAPI 技术文档</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:06:00.000Z" title="Created 2026-11-09 09:06:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.949Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/MCP-Server/">MCP Server</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>PluginAPI.h</code> 的职责可以压成一句话：<strong>它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。</strong></p>
+<p>理解它只要抓住三点：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL</span><br><span class="line">② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象</span><br><span class="line">③ 两个门：CreatePlugin / DestroyPlugin，宿主只从这两个符号进来</span><br></pre></td></tr></table></figure>
+
+<p>这份头文件既是”插件怎么自我介绍”，也是”宿主能问插件什么”。<strong>它不包含任何实现，也不引用项目的其他头文件</strong>——这一点很关键，见第二节。</p>
+<hr>
+<h2 id="一、它在整个项目里的位置"><a href="#一、它在整个项目里的位置" class="headerlink" title="一、它在整个项目里的位置"></a>一、它在整个项目里的位置</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line">main.cpp</span><br><span class="line">   │ 六个 OverrideCallback</span><br><span class="line">   ▼</span><br><span class="line">Server ──► functionMap ──► 回调 ──► PluginsLoader::GetPluginsSnapshot()</span><br><span class="line">                                         │</span><br><span class="line">                                         ▼</span><br><span class="line">                                 PluginEntry::instance</span><br><span class="line">                                         │  类型是 PluginAPI*</span><br><span class="line">                                         ▼</span><br><span class="line">                     ┌───────────────────────────────────┐</span><br><span class="line">                     │           PluginAPI.h             │</span><br><span class="line">                     │  ┌─────────────┐  ┌────────────┐  │</span><br><span class="line">                     │  │ PluginTool  │  │ PluginAPI  │  │</span><br><span class="line">                     │  │ PluginPrompt│  │ (函数指针表)│  │</span><br><span class="line">                     │  │ PluginRes.. │  │ + notif..  │  │</span><br><span class="line">                     │  └─────────────┘  └────────────┘  │</span><br><span class="line">                     └───────────────────────────────────┘</span><br><span class="line">                                         │</span><br><span class="line">                       dlopen/dlsym      │  CreatePlugin()</span><br><span class="line">                                         ▼</span><br><span class="line">                                 plugins/*/lib*.so</span><br></pre></td></tr></table></figure>
+
+<p>注意三层表不要混淆：</p>
+<table>
+<thead>
+<tr>
+<th>表</th>
+<th>谁拥有</th>
+<th>回答什么问题</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Server::functionMap</code></td>
+<td>宿主</td>
+<td>MCP 方法名 → 谁来处理</td>
+</tr>
+<tr>
+<td><code>PluginAPI</code> 的 12 个函数指针</td>
+<td>插件</td>
+<td>这个插件叫什么、能干什么</td>
+</tr>
+<tr>
+<td><code>PluginTool[]</code> 等数组</td>
+<td>插件</td>
+<td>具体某个工具的 schema 是什么</td>
+</tr>
+</tbody></table>
+<p><code>Server</code> 那张表按 <strong>method</strong> 索引；<code>PluginAPI</code> 这张表按 <strong>能力</strong> 索引。</p>
+<hr>
+<h2 id="二、为什么全部是-C"><a href="#二、为什么全部是-C" class="headerlink" title="二、为什么全部是 C"></a>二、为什么全部是 C</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">ifdef</span> _WIN32</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> PLUGIN_API __declspec(dllexport)</span></span><br><span class="line"><span class="meta">#<span class="keyword">else</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> PLUGIN_API __attribute__((visibility(<span class="string">&quot;default&quot;</span>)))</span></span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">ifdef</span> __cplusplus</span></span><br><span class="line"><span class="keyword">extern</span> <span class="string">&quot;C&quot;</span> &#123;</span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br></pre></td></tr></table></figure>
+
+<p>三个理由：</p>
+<p><strong>① 跨编译器&#x2F;跨语言稳定。</strong> C++ 会做 name mangling，<code>CreatePlugin</code> 编译后可能变成 <code>_Z12CreatePluginv</code>；不同编译器、不同标准库版本 mangling 规则不一致。<code>extern &quot;C&quot;</code> 关掉 mangling，符号名就是 <code>CreatePlugin</code>，用 <code>dlsym</code> 精确命中。</p>
+<p><strong>② 结构体布局可预测。</strong> C 结构体的字段顺序、对齐规则是标准化的；C++ 类可能有虚表指针、可能被编译器重排。</p>
+<p><strong>③ 天然隔离。</strong> 插件内部可以用 <code>std::string</code>、<code>nlohmann::json</code>、异常，但<strong>这些东西绝不能穿过 API 边界</strong>。边界上只有 <code>const char*</code>、<code>int</code>、函数指针。</p>
+<p><code>PLUGIN_API</code> 的两个定义解决”符号可见性”：Linux 上默认全导出，但项目可能编译时带 <code>-fvisibility=hidden</code>，所以要显式标 <code>visibility(&quot;default&quot;)</code>；Windows 上 DLL 默认不导出，必须 <code>__declspec(dllexport)</code>。</p>
+<hr>
+<h2 id="三、PluginAPI：12-个函数指针-1-个对象"><a href="#三、PluginAPI：12-个函数指针-1-个对象" class="headerlink" title="三、PluginAPI：12 个函数指针 + 1 个对象"></a>三、<code>PluginAPI</code>：12 个函数指针 + 1 个对象</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">typedef</span> <span class="class"><span class="keyword">struct</span> &#123;</span></span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* (*GetName)();</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* (*GetVersion)();</span><br><span class="line">    PluginType (*GetType)();</span><br><span class="line">    <span class="type">int</span> (*Initialize)();</span><br><span class="line">    <span class="type">char</span>* (*HandleRequest)(<span class="type">const</span> <span class="type">char</span>* request);</span><br><span class="line">    <span class="type">void</span> (*Shutdown)();</span><br><span class="line">    <span class="type">int</span> (*GetToolCount)();</span><br><span class="line">    <span class="type">const</span> PluginTool* (*GetTool)(<span class="type">int</span> index);</span><br><span class="line">    <span class="type">int</span> (*GetPromptCount)();</span><br><span class="line">    <span class="type">const</span> PluginPrompt* (*GetPrompt)(<span class="type">int</span> index);</span><br><span class="line">    <span class="type">int</span> (*GetResourceCount)();</span><br><span class="line">    <span class="type">const</span> PluginResource* (*GetResource)(<span class="type">int</span> index);</span><br><span class="line">    NotificationSystem* notifications;</span><br><span class="line">&#125; PluginAPI;</span><br></pre></td></tr></table></figure>
+
+<p>按用途分四组：</p>
+<table>
+<thead>
+<tr>
+<th>组</th>
+<th>函数</th>
+<th>何时调</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>身份</strong></td>
+<td><code>GetName</code> <code>GetVersion</code> <code>GetType</code></td>
+<td>加载后立刻，用于日志和 <code>markType</code></td>
+</tr>
+<tr>
+<td><strong>生命周期</strong></td>
+<td><code>Initialize</code> <code>Shutdown</code></td>
+<td>加载时 &#x2F; 卸载前</td>
+</tr>
+<tr>
+<td><strong>业务入口</strong></td>
+<td><code>HandleRequest</code></td>
+<td>每次 <code>tools/call</code>、<code>prompts/get</code>、<code>resources/read</code></td>
+</tr>
+<tr>
+<td><strong>能力声明</strong></td>
+<td>三组 <code>*Count</code> + <code>*Get</code></td>
+<td>每次 <code>*/list</code>、以及 <code>tools/call</code> 里按名字查找</td>
+</tr>
+</tbody></table>
+<p><strong><code>GetType</code> 决定宿主怎么用这个插件。</strong> 一个插件只能声明一种类型：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">typedef</span> <span class="class"><span class="keyword">enum</span> &#123;</span></span><br><span class="line">    PLUGIN_TYPE_TOOLS = <span class="number">0</span>,</span><br><span class="line">    PLUGIN_TYPE_PROMPTS = <span class="number">1</span>,</span><br><span class="line">    PLUGIN_TYPE_RESOURCES = <span class="number">2</span></span><br><span class="line">&#125; PluginType;</span><br></pre></td></tr></table></figure>
+
+<p>所以 <code>prompts/list</code> 的回调只遍历 <code>PLUGIN_TYPE_PROMPTS</code> 的插件：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (plugin-&gt;instance-&gt;<span class="built_in">GetType</span>() == PLUGIN_TYPE_PROMPTS) &#123; ... &#125;</span><br></pre></td></tr></table></figure>
+
+<p>如果一个插件既想提供工具又想提供提示词，只能拆成两个 <code>.so</code>——这是当前设计的硬限制。</p>
+<hr>
+<h2 id="四、三个描述结构体：全是借用的指针"><a href="#四、三个描述结构体：全是借用的指针" class="headerlink" title="四、三个描述结构体：全是借用的指针"></a>四、三个描述结构体：全是借用的指针</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">typedef</span> <span class="class"><span class="keyword">struct</span> &#123;</span></span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* name;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* description;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* inputSchema;   <span class="comment">// JSON schema as a string</span></span><br><span class="line">&#125; PluginTool;</span><br><span class="line"></span><br><span class="line"><span class="keyword">typedef</span> <span class="class"><span class="keyword">struct</span> &#123;</span></span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* name;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* description;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* arguments;     <span class="comment">// JSON arguments as a string</span></span><br><span class="line">&#125; PluginPrompt;</span><br><span class="line"></span><br><span class="line"><span class="keyword">typedef</span> <span class="class"><span class="keyword">struct</span> &#123;</span></span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* name;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* description;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* uri;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* mime;</span><br><span class="line">&#125; PluginResource;</span><br></pre></td></tr></table></figure>
+
+<p>三个结构体的字段全是 <code>const char*</code>，而且<strong>指向插件内部的生命周期更长的存储</strong>（通常是静态数组里的字符串字面量或 <code>R&quot;(...)&quot;</code> 原始字符串）。</p>
+<p>宿主拿到之后只做两件事：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">tool[<span class="string">&quot;name&quot;</span>] = pluginTool-&gt;name;                       <span class="comment">// 拷贝到 nlohmann::json</span></span><br><span class="line">tool[<span class="string">&quot;inputSchema&quot;</span>] = json::<span class="built_in">parse</span>(pluginTool-&gt;inputSchema);   <span class="comment">// 解析</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>宿主绝不能 <code>free</code>&#x2F;<code>delete</code> 这些指针</strong>，也<strong>不能长期保存</strong>——插件卸载后它们全部失效。</p>
+<p>两个细节：</p>
+<p><strong>① <code>inputSchema</code> &#x2F; <code>arguments</code> 是”JSON 字符串”，不是 JSON 对象。</strong> 结构体里塞不下 <code>nlohmann::json</code>（那是 C++ 类型）。所以插件把 schema 序列化成字符串放进去，宿主再 <code>json::parse</code> 回来。多一次解析，换来 ABI 干净。</p>
+<p><strong>② 为什么 schema 用 <code>R&quot;(...)&quot;</code> 原始字符串。</strong> 见 <code>Sleep.cpp:35</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">static</span> PluginTool methods[] = &#123;</span><br><span class="line">    &#123;</span><br><span class="line">        <span class="string">&quot;sleep&quot;</span>,</span><br><span class="line">        <span class="string">&quot;Pauses execution for the specified number of milliseconds.&quot;</span>,</span><br><span class="line">        <span class="string">R&quot;(&#123;</span></span><br><span class="line"><span class="string">            &quot;$schema&quot;: &quot;http://json-schema.org/draft-07/schema#&quot;,</span></span><br><span class="line"><span class="string">            &quot;type&quot;: &quot;object&quot;,</span></span><br><span class="line"><span class="string">            &quot;properties&quot;: &#123;</span></span><br><span class="line"><span class="string">                &quot;milliseconds&quot;: &#123; &quot;type&quot;: &quot;number&quot;, &quot;minimum&quot;: 0, &quot;description&quot;: &quot;Number of milliseconds to sleep.&quot; &#125;</span></span><br><span class="line"><span class="string">            &#125;,</span></span><br><span class="line"><span class="string">            &quot;required&quot;: [&quot;milliseconds&quot;],</span></span><br><span class="line"><span class="string">            &quot;additionalProperties&quot;: false</span></span><br><span class="line"><span class="string">        &#125;)&quot;</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p>JSON 里满是 <code>&quot;</code>，普通字符串要写成一堆 <code>\&quot;</code>。原始字符串让 schema 保持可读、可复制粘贴到任何 JSON 工具里验证。</p>
+<hr>
+<h2 id="五、HandleRequest：唯一的内存所有权约定"><a href="#五、HandleRequest：唯一的内存所有权约定" class="headerlink" title="五、HandleRequest：唯一的内存所有权约定"></a>五、<code>HandleRequest</code>：唯一的内存所有权约定</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">char</span>* (*HandleRequest)(<span class="type">const</span> <span class="type">char</span>* request);</span><br></pre></td></tr></table></figure>
+
+<p>这是整份头文件里<strong>唯一一处跨边界传内存</strong>的地方，也最容易出 bug。</p>
+<p>插件的实现（<code>Sleep.cpp:55</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">char</span>* <span class="title">HandleRequestImpl</span><span class="params">(<span class="type">const</span> <span class="type">char</span>* req)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">auto</span> request = json::<span class="built_in">parse</span>(req);</span><br><span class="line">    <span class="keyword">auto</span> milliseconds = request[<span class="string">&quot;params&quot;</span>][<span class="string">&quot;arguments&quot;</span>][<span class="string">&quot;milliseconds&quot;</span>].<span class="built_in">get</span>&lt;<span class="type">int</span>&gt;();</span><br><span class="line">    std::this_thread::<span class="built_in">sleep_for</span>(std::chrono::<span class="built_in">milliseconds</span>(milliseconds));</span><br><span class="line"></span><br><span class="line">    nlohmann::json response;</span><br><span class="line">    response[<span class="string">&quot;content&quot;</span>] = json::<span class="built_in">array</span>();</span><br><span class="line">    response[<span class="string">&quot;content&quot;</span>].<span class="built_in">push_back</span>(&#123;&#123;<span class="string">&quot;type&quot;</span>,<span class="string">&quot;text&quot;</span>&#125;, &#123;<span class="string">&quot;text&quot;</span>,<span class="string">&quot;Waited for &quot;</span> + std::<span class="built_in">to_string</span>(milliseconds) + <span class="string">&quot; milliseconds&quot;</span>&#125;&#125;);</span><br><span class="line">    response[<span class="string">&quot;isError&quot;</span>] = <span class="literal">false</span>;</span><br><span class="line"></span><br><span class="line">    std::string result = response.<span class="built_in">dump</span>();</span><br><span class="line">    <span class="type">char</span>* buffer = <span class="keyword">new</span> <span class="type">char</span>[result.<span class="built_in">length</span>() + <span class="number">1</span>];</span><br><span class="line">    <span class="built_in">strcpy</span>(buffer, result.<span class="built_in">c_str</span>());</span><br><span class="line">    <span class="keyword">return</span> buffer;                    <span class="comment">// ← 用 new[] 分配</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>宿主的处理（main.cpp 的 <code>tools/call</code> 回调）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">char</span>* res_ptr = plugin-&gt;instance-&gt;<span class="built_in">HandleRequest</span>(request.<span class="built_in">dump</span>().<span class="built_in">c_str</span>());</span><br><span class="line"><span class="keyword">if</span> (res_ptr) &#123;</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>] = json::<span class="built_in">parse</span>(res_ptr);</span><br><span class="line">    <span class="keyword">delete</span>[] res_ptr;               <span class="comment">// ← 用 delete[] 释放</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>约定是：**插件 <code>new[]</code>，宿主 <code>delete[]</code>**。两边必须同时遵守：</p>
+<table>
+<thead>
+<tr>
+<th>违反方式</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>插件返回 <code>malloc</code> 的指针</td>
+<td>宿主 <code>delete[]</code> → 未定义行为</td>
+</tr>
+<tr>
+<td>插件返回静态字符串</td>
+<td>同上，而且可能被重复释放</td>
+</tr>
+<tr>
+<td>宿主忘了 <code>delete[]</code></td>
+<td>每次请求泄漏一块</td>
+</tr>
+<tr>
+<td>插件忘了返回</td>
+<td>宿主收到 <code>nullptr</code>，只记一条 ERROR 日志，客户端拿不到 <code>result</code></td>
+</tr>
+</tbody></table>
+<p><code>const char* request</code> 方向反过来是安全的：那是宿主栈上的临时字符串，只在调用期间有效，插件<strong>不能保存这个指针</strong>。</p>
+<hr>
+<h2 id="六、NotificationSystem：插件怎么主动说话"><a href="#六、NotificationSystem：插件怎么主动说话" class="headerlink" title="六、NotificationSystem：插件怎么主动说话"></a>六、<code>NotificationSystem</code>：插件怎么主动说话</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">typedef</span> <span class="title function_">void</span> <span class="params">(*ClientNotificationCallback)</span><span class="params">(<span class="type">const</span> <span class="type">char</span>* pluginName, <span class="type">const</span> <span class="type">char</span>* notification)</span>;</span><br><span class="line"></span><br><span class="line"><span class="keyword">typedef</span> <span class="class"><span class="keyword">struct</span> &#123;</span></span><br><span class="line">    ClientNotificationCallback SendToClient;    <span class="comment">// you should not touch this</span></span><br><span class="line">&#125; NotificationSystem;</span><br></pre></td></tr></table></figure>
+
+<p>只有一行注释，但信息量很大：**”you should not touch this”**——意思是插件只许调用，不许改写这个指针。指针的赋值权在宿主（<code>main.cpp:159</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">loader-&gt;<span class="built_in">SetOnPluginLoaded</span>([](vx::mcp::PluginEntry&amp; plugin) &#123;</span><br><span class="line">    plugin.instance-&gt;notifications = <span class="keyword">new</span> <span class="built_in">NotificationSystem</span>();</span><br><span class="line">    plugin.instance-&gt;notifications-&gt;SendToClient = ClientNotificationCallbackImpl;</span><br><span class="line">&#125;);</span><br></pre></td></tr></table></figure>
+
+<p>链路是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">插件线程 → notifications-&gt;SendToClient(name, json)</span><br><span class="line">              ▼</span><br><span class="line">        ClientNotificationCallbackImpl (main.cpp:61)</span><br><span class="line">              ▼</span><br><span class="line">        Server::SendNotification → 队列 → WriterLoop → transport-&gt;Write</span><br></pre></td></tr></table></figure>
+
+<p><strong>这个结构体让 <code>PluginAPI.h</code> 不依赖 <code>Server.h</code>。</strong> 插件只知道”有个函数指针可以调”，完全不知道背后是 SSE 还是 stdio。</p>
+<h3 id="一个真实的坑"><a href="#一个真实的坑" class="headerlink" title="一个真实的坑"></a>一个真实的坑</h3><p>如果 <code>typedef</code> 写漏了那个 <code>*</code>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 错误</span></span><br><span class="line"><span class="keyword">typedef</span> <span class="title function_">void</span> <span class="params">(ClientNotificationCallback)</span><span class="params">(<span class="type">const</span> <span class="type">char</span>* pluginName, <span class="type">const</span> <span class="type">char</span>* notification)</span>;</span><br><span class="line"><span class="comment">// 正确</span></span><br><span class="line"><span class="keyword">typedef</span> <span class="title function_">void</span> <span class="params">(*ClientNotificationCallback)</span><span class="params">(<span class="type">const</span> <span class="type">char</span>* pluginName, <span class="type">const</span> <span class="type">char</span>* notification)</span>;</span><br></pre></td></tr></table></figure>
+
+<p>前者定义的是<strong>函数类型</strong>而不是<strong>函数指针类型</strong>。后果是 <code>NotificationSystem</code> 的 <code>SendToClient</code> 变成一个成员函数声明而非数据成员，<code>plugin.instance-&gt;notifications-&gt;SendToClient = ...</code> 直接编译失败：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">error: invalid use of member function &#x27;void NotificationSystem::SendToClient(const char*, const char*)&#x27;</span><br></pre></td></tr></table></figure>
+
+<p>这个笔误在本项目历史上真实出现过一次，改成指针才好。</p>
+<hr>
+<h2 id="七、一个插件长什么样（以-sleep-为例）"><a href="#七、一个插件长什么样（以-sleep-为例）" class="headerlink" title="七、一个插件长什么样（以 sleep 为例）"></a>七、一个插件长什么样（以 sleep 为例）</h2><p><code>Sleep.cpp</code> 是最短的完整样本，144 行里 24 行还是许可证。结构是固定的四段：</p>
+<h3 id="7-1-能力表"><a href="#7-1-能力表" class="headerlink" title="7.1 能力表"></a>7.1 能力表</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">static</span> PluginTool methods[] = &#123; &#123; <span class="string">&quot;sleep&quot;</span>, <span class="string">&quot;Pauses execution...&quot;</span>, <span class="string">R&quot;(&#123;...&#125;)&quot;</span> &#125; &#125;;</span><br></pre></td></tr></table></figure>
+
+<p>用 <code>static</code> 数组，生命周期等于进程，指针永远有效。</p>
+<h3 id="7-2-十一个-Impl-函数"><a href="#7-2-十一个-Impl-函数" class="headerlink" title="7.2 十一个 *Impl 函数"></a>7.2 十一个 <code>*Impl</code> 函数</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">const</span> <span class="type">char</span>* <span class="title">GetNameImpl</span><span class="params">()</span>      </span>&#123; <span class="keyword">return</span> <span class="string">&quot;sleep-tools&quot;</span>; &#125;</span><br><span class="line"><span class="function"><span class="type">const</span> <span class="type">char</span>* <span class="title">GetVersionImpl</span><span class="params">()</span>   </span>&#123; <span class="keyword">return</span> <span class="string">&quot;1.0.0&quot;</span>; &#125;</span><br><span class="line"><span class="function">PluginType  <span class="title">GetTypeImpl</span><span class="params">()</span>      </span>&#123; <span class="keyword">return</span> PLUGIN_TYPE_TOOLS; &#125;</span><br><span class="line"><span class="function"><span class="type">int</span>         <span class="title">InitializeImpl</span><span class="params">()</span>   </span>&#123; <span class="keyword">return</span> <span class="number">1</span>; &#125;</span><br><span class="line"><span class="function"><span class="type">char</span>*       <span class="title">HandleRequestImpl</span><span class="params">(<span class="type">const</span> <span class="type">char</span>* req)</span> </span>&#123; ... &#125;</span><br><span class="line"><span class="function"><span class="type">void</span>        <span class="title">ShutdownImpl</span><span class="params">()</span>     </span>&#123; &#125;</span><br><span class="line"><span class="function"><span class="type">int</span>         <span class="title">GetToolCountImpl</span><span class="params">()</span> </span>&#123; <span class="keyword">return</span> <span class="built_in">sizeof</span>(methods) / <span class="built_in">sizeof</span>(methods[<span class="number">0</span>]); &#125;</span><br><span class="line"><span class="function"><span class="type">const</span> PluginTool* <span class="title">GetToolImpl</span><span class="params">(<span class="type">int</span> index)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (index &lt; <span class="number">0</span> || index &gt;= <span class="built_in">GetToolCountImpl</span>()) <span class="keyword">return</span> <span class="literal">nullptr</span>;</span><br><span class="line">    <span class="keyword">return</span> &amp;methods[index];</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>GetToolCountImpl</code> 用 <code>sizeof</code> 算数组长度，<strong>加一个工具不用改这个函数</strong>——这是模板化的好处。</p>
+<p><code>GetToolImpl</code> 有边界检查，越界返回 <code>nullptr</code>。宿主是按 <code>i &lt; GetToolCount()</code> 遍历的，所以正常不会越界；但宿主如果算错（比如热替换后还在用旧计数），这里能兜住。</p>
+<h3 id="7-3-聚合初始化：位置决定字段"><a href="#7-3-聚合初始化：位置决定字段" class="headerlink" title="7.3 聚合初始化：位置决定字段"></a>7.3 聚合初始化：位置决定字段</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">static</span> PluginAPI plugin = &#123;</span><br><span class="line">    GetNameImpl,        <span class="comment">// ← GetName</span></span><br><span class="line">    GetVersionImpl,     <span class="comment">// ← GetVersion</span></span><br><span class="line">    GetTypeImpl,        <span class="comment">// ← GetType</span></span><br><span class="line">    InitializeImpl,     <span class="comment">// ← Initialize</span></span><br><span class="line">    HandleRequestImpl,  <span class="comment">// ← HandleRequest</span></span><br><span class="line">    ShutdownImpl,       <span class="comment">// ← Shutdown</span></span><br><span class="line">    GetToolCountImpl,   <span class="comment">// ← GetToolCount</span></span><br><span class="line">    GetToolImpl,        <span class="comment">// ← GetTool</span></span><br><span class="line">    <span class="literal">nullptr</span>,            <span class="comment">// ← GetPromptCount</span></span><br><span class="line">    <span class="literal">nullptr</span>,            <span class="comment">// ← GetPrompt</span></span><br><span class="line">    <span class="literal">nullptr</span>,            <span class="comment">// ← GetResourceCount</span></span><br><span class="line">    <span class="literal">nullptr</span>,            <span class="comment">// ← GetResource</span></span><br><span class="line">&#125;;                      <span class="comment">// ← notifications 由宿主填</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>这是最脆的地方</strong>：聚合初始化靠位置对应字段，写错顺序不会报错，只会在运行时调错函数。</p>
+<p>而且注意最后一项 <code>notifications</code> <strong>没有出现在初始化列表里</strong>，会被零初始化成 <code>nullptr</code>，然后由宿主的 <code>OnPluginLoaded</code> 填上。也就是说：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">插件静态区内：notifications = nullptr</span><br><span class="line">宿主加载后：  notifications = new NotificationSystem()</span><br></pre></td></tr></table></figure>
+
+<p>宿主如果忘了挂（比如 <code>SetOnPluginLoaded</code> 没设），插件一调 <code>SendToClient</code> 就是空指针解引用。</p>
+<h3 id="7-4-两个导出函数"><a href="#7-4-两个导出函数" class="headerlink" title="7.4 两个导出函数"></a>7.4 两个导出函数</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">extern</span> <span class="string">&quot;C&quot;</span> <span class="function">PLUGIN_API PluginAPI* <span class="title">CreatePlugin</span><span class="params">()</span> </span>&#123; <span class="keyword">return</span> &amp;plugin; &#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">extern</span> <span class="string">&quot;C&quot;</span> <span class="function">PLUGIN_API <span class="type">void</span> <span class="title">DestroyPlugin</span><span class="params">(PluginAPI*)</span> </span>&#123;</span><br><span class="line">    <span class="comment">// Nothing to clean up for this example</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong><code>extern &quot;C&quot;</code> 必须写</strong>，否则 <code>dlsym(handle, &quot;CreatePlugin&quot;)</code> 找不到（名字被 mangle 了）。<code>PLUGIN_API</code> 保证符号被导出。</p>
+<p><code>sleep</code> 返回的是 <code>&amp;plugin</code>（静态对象），所以 <code>DestroyPlugin</code> 什么也不用做——<strong>不能 <code>delete</code> 一个静态对象</strong>。</p>
+<hr>
+<h2 id="八、完整调用时序"><a href="#八、完整调用时序" class="headerlink" title="八、完整调用时序"></a>八、完整调用时序</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line">宿主                                   插件</span><br><span class="line"> │</span><br><span class="line"> ├─ dlopen(libsleep.so)</span><br><span class="line"> ├─ dlsym(&quot;CreatePlugin&quot;)     ────────► 拿到函数指针</span><br><span class="line"> ├─ CreatePlugin()            ────────► return &amp;plugin   （静态对象，不 new）</span><br><span class="line"> ├─ instance-&gt;Initialize()    ────────► InitializeImpl() → 1</span><br><span class="line"> ├─ instance-&gt;GetName()       ────────► &quot;sleep-tools&quot;      （打日志）</span><br><span class="line"> ├─ instance-&gt;GetVersion()    ────────► &quot;1.0.0&quot;</span><br><span class="line"> ├─ instance-&gt;GetType()       ────────► PLUGIN_TYPE_TOOLS  （决定归到哪张清单）</span><br><span class="line"> │</span><br><span class="line"> │   ... 加载完成，之后每次请求 ...</span><br><span class="line"> │</span><br><span class="line"> ├─ instance-&gt;GetToolCount()  ────────► 1</span><br><span class="line"> ├─ instance-&gt;GetTool(0)      ────────► &amp;methods[0]        （列表用）</span><br><span class="line"> ├─ instance-&gt;HandleRequest(j)───────► new char[...]       （调用用，宿主 delete[]）</span><br><span class="line"> │</span><br><span class="line"> │   ... 卸载 ...</span><br><span class="line"> │</span><br><span class="line"> ├─ instance-&gt;Shutdown()      ────────► ShutdownImpl()     （空）</span><br><span class="line"> ├─ delete instance-&gt;notifications</span><br><span class="line"> ├─ destroyFunc(instance)     ────────► DestroyPlugin()    （空）</span><br><span class="line"> └─ dlclose(handle)</span><br></pre></td></tr></table></figure>
+
+<p>三个关键点：</p>
+<ol>
+<li><strong><code>CreatePlugin</code> 被调用一次，<code>Initialize</code> 一次，<code>Shutdown</code> 一次，<code>DestroyPlugin</code> 一次。</strong> <code>HandleRequest</code> 是 N 次（每个请求）。</li>
+<li><strong><code>GetType</code> 只在加载时读</strong>，用来分类；之后不会变。所以插件不能在运行时”变身”。</li>
+<li><strong>通知的挂载发生在 <code>CreatePlugin</code> 和 <code>Initialize</code> 之后</strong>，由宿主的 <code>OnPluginLoaded</code> 完成，不在这个头文件的控制范围内。</li>
+</ol>
+<hr>
+<h2 id="九、这份接口的设计取舍"><a href="#九、这份接口的设计取舍" class="headerlink" title="九、这份接口的设计取舍"></a>九、这份接口的设计取舍</h2><table>
+<thead>
+<tr>
+<th>设计</th>
+<th>好处</th>
+<th>代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>纯 C 结构体</td>
+<td>跨编译器、跨语言、ABI 稳定</td>
+<td>不能传 <code>std::string</code>&#x2F;<code>json</code>，全靠字符串互转</td>
+</tr>
+<tr>
+<td>一个插件一种类型</td>
+<td>宿主分发逻辑简单</td>
+<td>想同时提供工具和提示词就得拆包</td>
+</tr>
+<tr>
+<td>函数指针表</td>
+<td>宿主只认一个指针，扩展字段容易</td>
+<td>聚合初始化按位置对应，加字段易错位</td>
+</tr>
+<tr>
+<td><code>HandleRequest</code> 返回 <code>char*</code></td>
+<td>插件可以返回任意大的内容</td>
+<td>所有权规则靠约定，没有类型保护</td>
+</tr>
+<tr>
+<td>schema 用字符串</td>
+<td>不依赖 nlohmann 头文件</td>
+<td>每次 list 都要 <code>json::parse</code></td>
+</tr>
+<tr>
+<td>无版本字段</td>
+<td>结构体最简</td>
+<td>结构体一变，所有插件必须重编</td>
+</tr>
+</tbody></table>
+<p>最后一条值得强调：**<code>PluginAPI</code> 没有 <code>apiVersion</code> 之类的协商位**。宿主结构体加一个字段，老插件（按旧布局编译）的 <code>notifications</code> 位置就整体偏移，宿主读到的可能是野指针。实践中只能靠”改结构体就全部重编”来规避。</p>
+<hr>
+<h2 id="十、索引"><a href="#十、索引" class="headerlink" title="十、索引"></a>十、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>PluginAPI.h:4-8</code></td>
+<td><code>PLUGIN_API</code> 导出宏（Win &#x2F; 非 Win）</td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:10-12</code></td>
+<td><code>extern &quot;C&quot;</code> 开</td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:14</code></td>
+<td><code>ClientNotificationCallback</code> 类型</td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:16-20</code></td>
+<td><code>PluginType</code> 三种类型</td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:22-26</code></td>
+<td><code>PluginTool</code></td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:28-32</code></td>
+<td><code>PluginPrompt</code></td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:34-39</code></td>
+<td><code>PluginResource</code></td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:41-43</code></td>
+<td><code>NotificationSystem</code></td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:45-59</code></td>
+<td><code>PluginAPI</code> 主结构体</td>
+</tr>
+<tr>
+<td><code>PluginAPI.h:61-62</code></td>
+<td><code>CreatePlugin</code> &#x2F; <code>DestroyPlugin</code> 声明</td>
+</tr>
+<tr>
+<td><code>Sleep.cpp:31-45</code></td>
+<td>静态工具表</td>
+</tr>
+<tr>
+<td><code>Sleep.cpp:47-49</code></td>
+<td>身份三个函数</td>
+</tr>
+<tr>
+<td><code>Sleep.cpp:55-79</code></td>
+<td><code>HandleRequestImpl</code>（<code>new[]</code> 分配）</td>
+</tr>
+<tr>
+<td><code>Sleep.cpp:93-106</code></td>
+<td>聚合初始化（位置对应）</td>
+</tr>
+<tr>
+<td><code>Sleep.cpp:108-114</code></td>
+<td>两个导出函数</td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:116-117</code></td>
+<td><code>dlsym</code> 取两个符号</td>
+</tr>
+<tr>
+<td><code>main.cpp:159</code></td>
+<td>挂 <code>NotificationSystem</code></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p><code>PluginAPI.h</code> 只有 68 行，但它是整个插件体系的地基：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">一组 C 结构体  —— 描述&quot;插件有什么&quot;</span><br><span class="line">一张函数指针表 —— 回答&quot;怎么问插件&quot;</span><br><span class="line">两个导出符号   —— 提供&quot;怎么找到插件&quot;</span><br><span class="line">一条内存约定   —— new[] 分配、delete[] 释放</span><br></pre></td></tr></table></figure>
+
+<p>它的所有约束都来自同一个目标：<strong>让宿主和插件可以在互不了解对方编译环境的前提下安全对话。</strong> 也正因如此，凡是”方便”的东西（<code>std::string</code>、异常、类）都被挡在了边界之外。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/mcp-server/plugin-api/">http://example.com/mcp-server/plugin-api/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a><a class="post-meta__tags" href="/tags/MCP/">MCP</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/mcp-server/stdio/" title="Stdio 传输：最瘦的一层"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">Stdio 传输：最瘦的一层</div></div><div class="info-2"><div class="info-item-1">src/transport/StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t 就是它），也是唯一不碰 socket 的一个；② 它的”生命周期”是假的——Start/Stop/IsRunning 都不改写任何成员，因为管道的生死由操作系统和父进程决定；③ 它没有任何锁，所有并发安全都靠上层 Server 的 output_mutex_ 兜着，而这个兜法有个洞（第五节讲）。1234567891011121314151617181920          ┌──────────────────────────────────────────┐          │              main.cpp（装配线）           │          │  ...</div></div></div></a><a class="pagination-related" href="/mcp-server/server/" title="Server 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">Server 技术文档</div></div><div class="info-2"><div class="info-item-1">Server 的职责可以压成一句话：把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。 它自己不做业务，只做三件事： 123① 查表：这个 method 归谁回答          → functionMap（22 项）② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop③ 收发：和对面的传输层交换字符串       → transport_（ITransport）  全文按函数组织：先看成员地图和线程模型，然后把 Server.cpp 的 30 个函数逐个讲一遍——每个函数回答四个问题：谁调它、它读什么、它写什么、哪里会坏。  一、它在整个项目里的位置1234567891011121314151617181920                     main.cpp                        │  OverrideCallback × 6                        ▼┌─────────────────────────────────────...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/mcp-server/httpstream/" title="HttpStream 传输：单端点、三套通道"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">HttpStream 传输：单端点、三套通道</div></div><div class="info-2"><div class="info-item-1">HttpStreamTransport.cpp 417 行、头文件 79 行，剥掉 CORS 和一堆 if 之后它只解决一件事：把”一次请求一次响应”的 HTTP，伪装成 Server 眼里那个能阻塞 Read()、能随手 Write() 的字节流。  一个端点 /mcp，靠 Method 分流：POST 送消息、GET 收通知、DELETE 杀会话。 一份会话 Mcp-Session-Id，只在 initialize 时生成，之后每个请求都要带回来。 两套出口：response 走 pending_requests_ + promise，notification 走 sse_notifications_ + GET /mcp 的 SSE。 剩下的全是胶水：条件变量、30 秒超时、return true、CORS，以及两个踩过的历史坑。  1234567891011121314                       进程┌──────────────────────────────────────────────────────┐│  Server::Connect 主循环...</div></div></div></a><a class="pagination-related" href="/mcp-server/sse/" title="SSE 传输：一条长连接顶住两个方向"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">SSE 传输：一条长连接顶住两个方向</div></div><div class="info-2"><div class="info-item-1">src/transport/SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()/Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST /message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET /sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑...</div></div></div></a><a class="pagination-related" href="/mcp-server/base64/" title="MCPBuilder 中的 Base64 详解"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">MCPBuilder 中的 Base64 详解</div></div><div class="info-2"><div class="info-item-1">MCPBuilder::ImageContent &#x2F; AudioContent 做的事可以压成一句话：把一串二进制字节，变成能塞进 JSON 的可打印文本。 12345678static json ImageContent(const std::vector&lt;uint8_t&gt;&amp; data, const std::string&amp; mimeType) &#123;    auto b64 = base64::encode_into&lt;std::string&gt;(data.begin(), data.end());    return json::object(&#123;        &#123;&quot;type&quot;,     &quot;image&quot;&#125;,        &#123;&quot;mimeType&quot;, mimeType&#125;,        &#123;&quot;data&quot;,     b64&#125;    &#125;);&#125;  五行代码，背后是三个问...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugins-loader/" title="PluginsLoader 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginsLoader 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginsLoader 的职责可以压成一句话：把磁盘上的 .so 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。 理解它要抓住三件事： 123① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交  前两件事决定”插件怎么活起来”，第三件事决定”热插拔为什么不会把请求线程搞崩”。  一、它在整个项目里的位置12345678910111213141516171819                  main.cpp                     │     ┌───────────────┼────────────────┐     │               │                │LoadPlugins     StartWatching    GetPluginsSnapshot     │               │             ...</div></div></div></a><a class="pagination-related" href="/mcp-server/main/" title="main 函数与整个项目串联"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">main 函数与整个项目串联</div></div><div class="info-2"><div class="info-item-1">src/main.cpp 一共 357 行，但去掉 include、两个全局对象和六个回调 lambda 之后，真正的”骨架”只有八段，源码里用一排 ==== 注释把它们切开了。理解 main 的最好方式：它不做协议、不解析 JSON-RPC、不拼响应，只负责把四个零件按正确顺序装到一起，然后把控制权交给 server-&gt;Connect()。123456789101112131415      ┌──────────────────────────────────────────┐      │              main.cpp（装配线）           │      │  选传输 → 建日志 → 装插件 → 挂回调 → 阻塞 │      └───┬──────────────┬──────────────┬────────┘          │              │              │┌─────────▼───┐  ┌───────▼──────┐  ┌────▼─────────┐│  Transport  │  │    Serv...</div></div></div></a><a class="pagination-related" href="/mcp-server/cmake/" title="CMakeLists 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">CMakeLists 技术文档</div></div><div class="info-2"><div class="info-item-1">CMakeLists.txt 的职责可以压成一句话：它把 6 个 .cpp 变成 1 个可执行文件，再把 5 个 .cpp 变成 5 个共享库。 理解它要区分三个时刻，很多”为什么这样写”的答案都在这个区分里： 123配置期（configure）  CMake 读 CMakeLists，检查工具链、生成 version.h、查依赖、登记目标生成期（generate）   写出 Makefile / build.ninja / compile_commands.json构建期（build）      make/ninja 调编译器，产出 mcp_server 和 5 个 .so  configure_file、find_package、add_subdirectory 发生在配置期；set(CMAKE_CXX_STANDARD 20) 影响的是构建期命令行；而 add_library(... SHARED) 到构建期才真正 gcc -shared。  一、整体结构123456789101112131415161718192021222324252627CMakeLists.txt（...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E6%95%B4%E4%B8%AA%E9%A1%B9%E7%9B%AE%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">1.</span> <span class="toc-text">一、它在整个项目里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E5%85%A8%E9%83%A8%E6%98%AF-C"><span class="toc-number">2.</span> <span class="toc-text">二、为什么全部是 C</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81PluginAPI%EF%BC%9A12-%E4%B8%AA%E5%87%BD%E6%95%B0%E6%8C%87%E9%92%88-1-%E4%B8%AA%E5%AF%B9%E8%B1%A1"><span class="toc-number">3.</span> <span class="toc-text">三、PluginAPI：12 个函数指针 + 1 个对象</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E4%B8%89%E4%B8%AA%E6%8F%8F%E8%BF%B0%E7%BB%93%E6%9E%84%E4%BD%93%EF%BC%9A%E5%85%A8%E6%98%AF%E5%80%9F%E7%94%A8%E7%9A%84%E6%8C%87%E9%92%88"><span class="toc-number">4.</span> <span class="toc-text">四、三个描述结构体：全是借用的指针</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81HandleRequest%EF%BC%9A%E5%94%AF%E4%B8%80%E7%9A%84%E5%86%85%E5%AD%98%E6%89%80%E6%9C%89%E6%9D%83%E7%BA%A6%E5%AE%9A"><span class="toc-number">5.</span> <span class="toc-text">五、HandleRequest：唯一的内存所有权约定</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81NotificationSystem%EF%BC%9A%E6%8F%92%E4%BB%B6%E6%80%8E%E4%B9%88%E4%B8%BB%E5%8A%A8%E8%AF%B4%E8%AF%9D"><span class="toc-number">6.</span> <span class="toc-text">六、NotificationSystem：插件怎么主动说话</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%80%E4%B8%AA%E7%9C%9F%E5%AE%9E%E7%9A%84%E5%9D%91"><span class="toc-number">6.1.</span> <span class="toc-text">一个真实的坑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E4%B8%80%E4%B8%AA%E6%8F%92%E4%BB%B6%E9%95%BF%E4%BB%80%E4%B9%88%E6%A0%B7%EF%BC%88%E4%BB%A5-sleep-%E4%B8%BA%E4%BE%8B%EF%BC%89"><span class="toc-number">7.</span> <span class="toc-text">七、一个插件长什么样（以 sleep 为例）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#7-1-%E8%83%BD%E5%8A%9B%E8%A1%A8"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 能力表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-2-%E5%8D%81%E4%B8%80%E4%B8%AA-Impl-%E5%87%BD%E6%95%B0"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 十一个 *Impl 函数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-3-%E8%81%9A%E5%90%88%E5%88%9D%E5%A7%8B%E5%8C%96%EF%BC%9A%E4%BD%8D%E7%BD%AE%E5%86%B3%E5%AE%9A%E5%AD%97%E6%AE%B5"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 聚合初始化：位置决定字段</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-4-%E4%B8%A4%E4%B8%AA%E5%AF%BC%E5%87%BA%E5%87%BD%E6%95%B0"><span class="toc-number">7.4.</span> <span class="toc-text">7.4 两个导出函数</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E5%AE%8C%E6%95%B4%E8%B0%83%E7%94%A8%E6%97%B6%E5%BA%8F"><span class="toc-number">8.</span> <span class="toc-text">八、完整调用时序</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E8%BF%99%E4%BB%BD%E6%8E%A5%E5%8F%A3%E7%9A%84%E8%AE%BE%E8%AE%A1%E5%8F%96%E8%88%8D"><span class="toc-number">9.</span> <span class="toc-text">九、这份接口的设计取舍</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">10.</span> <span class="toc-text">十、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">11.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

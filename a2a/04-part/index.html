@@ -1,0 +1,599 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>A2A：消息内容 Part | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="Part 的职责可以压成一句话：给消息里”一块内容”提供统一的多态入口，并把这块内容编成一段 JSON 文本。 123① 你是谁       → kind()      返回 PartKind::Text &#x2F; File &#x2F; Data② 怎么写出去   → to_json()   返回这一段 JSON（自带 &#123;&#125;，不带外层逗号）③ 怎么复制自己 → clone()     返回一">
+<meta property="og:type" content="article">
+<meta property="og:title" content="A2A：消息内容 Part">
+<meta property="og:url" content="http://example.com/a2a/04-part/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="Part 的职责可以压成一句话：给消息里”一块内容”提供统一的多态入口，并把这块内容编成一段 JSON 文本。 123① 你是谁       → kind()      返回 PartKind::Text &#x2F; File &#x2F; Data② 怎么写出去   → to_json()   返回这一段 JSON（自带 &#123;&#125;，不带外层逗号）③ 怎么复制自己 → clone()     返回一">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:39:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.955Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="A2A">
+<meta property="article:tag" content="源码分析">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "A2A：消息内容 Part",
+  "url": "http://example.com/a2a/04-part/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:39:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.955Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/a2a/04-part/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'A2A：消息内容 Part',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">A2A：消息内容 Part</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">A2A：消息内容 Part</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:39:00.000Z" title="Created 2026-11-09 09:39:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.955Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/A2A/">A2A</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>Part</code> 的职责可以压成一句话：<strong>给消息里”一块内容”提供统一的多态入口，并把这块内容编成一段 JSON 文本。</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">① 你是谁       → kind()      返回 PartKind::Text / File / Data</span><br><span class="line">② 怎么写出去   → to_json()   返回这一段 JSON（自带 &#123;&#125;，不带外层逗号）</span><br><span class="line">③ 怎么复制自己 → clone()     返回一份同类型的新对象</span><br></pre></td></tr></table></figure>
+
+<p>再配一个静态工厂 <code>Part::from_json()</code> 干反方向。读懂 Part 等于读懂两件事：<strong>三种内容的编码差异</strong>，和<strong>工厂的识别能力边界</strong>。</p>
+<hr>
+<h2 id="一、它在整个项目里的位置"><a href="#一、它在整个项目里的位置" class="headerlink" title="一、它在整个项目里的位置"></a>一、它在整个项目里的位置</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line">            AgentMessage</span><br><span class="line">                 │ vector&lt;unique_ptr&lt;Part&gt;&gt;</span><br><span class="line">                 ▼</span><br><span class="line">       ┌─────────────────────┐</span><br><span class="line">       │        Part         │  kind() / to_json() / clone()</span><br><span class="line">       │      抽象基类        │  不可实例化</span><br><span class="line">       └──────────┬──────────┘</span><br><span class="line">       ┌──────────┼──────────┐        ← 虚分派</span><br><span class="line">       ▼          ▼          ▼</span><br><span class="line">  TextPart    FilePart    DataPart</span><br><span class="line">   text_      filename_   data_json_</span><br><span class="line">              mime_type_  （原始 JSON）</span><br><span class="line">              data_(bytes)</span><br><span class="line">                 │ to_json()</span><br><span class="line">                 ▼</span><br><span class="line">&#123;&quot;kind&quot;:&quot;text&quot;|&quot;file&quot;|&quot;data&quot;, ...&#125;</span><br><span class="line"></span><br><span class="line">并列但绕过 Part 的另一条路：</span><br><span class="line">Artifact &#123; id, name, mimeType, content, url &#125;  ← 自己的 to_json/from_json</span><br></pre></td></tr></table></figure>
+
+<p>一个 Part 只描述<strong>一块内容</strong>；一条 <code>AgentMessage</code> 装若干个 Part，按顺序拼进 <code>&quot;parts&quot;:[...]</code>。Part 不知道消息 ID、不知道 role、不知道 Task——<strong>它只管自己那一块的编码</strong>。这层切分很干净，代价是”整条消息是否合法”没人负责（见第十一节 ⑦）。</p>
+<hr>
+<h2 id="二、抽象基类：三个纯虚函数各管一件事"><a href="#二、抽象基类：三个纯虚函数各管一件事" class="headerlink" title="二、抽象基类：三个纯虚函数各管一件事"></a>二、抽象基类：三个纯虚函数各管一件事</h2><p><code>message_part.hpp:13-22</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">Part</span> &#123;</span><br><span class="line"><span class="keyword">public</span>:</span><br><span class="line">    <span class="keyword">virtual</span> ~<span class="built_in">Part</span>() = <span class="keyword">default</span>;</span><br><span class="line"></span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> PartKind <span class="title">kind</span><span class="params">()</span> <span class="type">const</span> </span>= <span class="number">0</span>;</span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> std::string <span class="title">to_json</span><span class="params">()</span> <span class="type">const</span> </span>= <span class="number">0</span>;</span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> std::unique_ptr&lt;Part&gt; <span class="title">clone</span><span class="params">()</span> <span class="type">const</span> </span>= <span class="number">0</span>;</span><br><span class="line"></span><br><span class="line">    <span class="function"><span class="type">static</span> std::unique_ptr&lt;Part&gt; <span class="title">from_json</span><span class="params">(<span class="type">const</span> std::string&amp; json)</span></span>;</span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p><code>kind()</code> 是<strong>标签</strong>，让上层不用 <code>dynamic_cast</code> 就能判断类型（<code>AgentMessage::get_text</code> 依赖它）。<code>to_json()</code> 是<strong>该类型的编码规则</strong>，返回完整对象文本、自己补 <code>&#123;&#125;</code>，所以消息层只写 <code>oss &lt;&lt; parts_[i]-&gt;to_json()</code>。<code>clone()</code> 是<strong>复制入口</strong>——<code>unique_ptr</code> 不可复制，而消息要按值进 <code>MessageSendParams</code> 和 <code>Task::history</code>。</p>
+<p>**必须 <code>virtual ~Part()</code>**：<code>parts_</code> 删的是 <code>Part*</code>，不虚析构就只跑基类析构，<code>FilePart::data_</code> 不释放，未定义行为。</p>
+<table>
+<thead>
+<tr>
+<th>替代写法</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>std::variant&lt;...&gt;</code> &#x2F; 全家桶结构体</td>
+<td>类型安全或省事，但加第四种 Part 全项目重编</td>
+</tr>
+</tbody></table>
+<p>选多态的真实理由是 <code>clone()</code>：<strong>它必须知道真实类型</strong>，而只有虚函数在”手里只有一个 <code>Part*</code>“时能做到。</p>
+<hr>
+<h2 id="三、TextPart：唯一一个字符串会被转义的类型"><a href="#三、TextPart：唯一一个字符串会被转义的类型" class="headerlink" title="三、TextPart：唯一一个字符串会被转义的类型"></a>三、TextPart：唯一一个字符串会被转义的类型</h2><p><code>message_part.hpp:27-44</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">TextPart</span> : <span class="keyword">public</span> Part &#123;</span><br><span class="line"><span class="keyword">public</span>:</span><br><span class="line">    <span class="function"><span class="keyword">explicit</span> <span class="title">TextPart</span><span class="params">(<span class="type">const</span> std::string&amp; text)</span> : text_(text) &#123;</span>&#125;</span><br><span class="line">    <span class="function">PartKind <span class="title">kind</span><span class="params">()</span> <span class="type">const</span> <span class="keyword">override</span> </span>&#123; <span class="keyword">return</span> PartKind::Text; &#125;</span><br><span class="line">    <span class="function"><span class="type">const</span> std::string&amp; <span class="title">text</span><span class="params">()</span> <span class="type">const</span> </span>&#123; <span class="keyword">return</span> text_; &#125;</span><br><span class="line">    <span class="function"><span class="type">void</span> <span class="title">set_text</span><span class="params">(<span class="type">const</span> std::string&amp; text)</span> </span>&#123; text_ = text; &#125;</span><br><span class="line">    <span class="function">std::string <span class="title">to_json</span><span class="params">()</span> <span class="type">const</span> <span class="keyword">override</span></span>;</span><br><span class="line">    <span class="function">std::unique_ptr&lt;Part&gt; <span class="title">clone</span><span class="params">()</span> <span class="type">const</span> <span class="keyword">override</span> </span>&#123;</span><br><span class="line">        <span class="keyword">return</span> std::<span class="built_in">make_unique</span>&lt;TextPart&gt;(text_);</span><br><span class="line">    &#125;</span><br><span class="line"><span class="keyword">private</span>:</span><br><span class="line">    std::string text_;</span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p>只有一个字段。<code>explicit</code> 挡住 <code>TextPart p = &quot;hi&quot;;</code> —— 一个 <code>const char*</code> 静默变成 Part 会让 <code>add_part</code> 的重载不可预测。<code>message_part.cpp:83-90</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">oss &lt;&lt; <span class="string">&quot;&#123;&quot;</span> &lt;&lt; <span class="string">&quot;\&quot;kind\&quot;:\&quot;text\&quot;,&quot;</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;\&quot;text\&quot;:\&quot;&quot;</span> &lt;&lt; <span class="built_in">escape_json_string</span>(text_) &lt;&lt; <span class="string">&quot;\&quot;&quot;</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;&#125;&quot;</span>;</span><br></pre></td></tr></table></figure>
+
+<p><strong>分层是关键</strong>：<code>escape_json_string</code> 只转义内容、不加引号，外层引号由 <code>to_json</code> 手写。反过来做，内容带引号时会变成 <code>&quot;&quot;a&quot;&quot;</code>。</p>
+<p><strong>不这么写会怎样</strong>：直接拼 <code>text_</code>。用户发一句 <code>他说&quot;你好&quot;</code>，输出成 <code>&#123;&quot;kind&quot;:&quot;text&quot;,&quot;text&quot;:&quot;他说&quot;你好&quot;&quot;&#125;</code>，接收端解析到 <code>&quot;他说&quot;</code> 就结束，后面全是垃圾。大模型输出带引号是常态，这是最容易在真实对话里触发的一类 bug。</p>
+<hr>
+<h2 id="四、FilePart：三段字段，一段要编码"><a href="#四、FilePart：三段字段，一段要编码" class="headerlink" title="四、FilePart：三段字段，一段要编码"></a>四、FilePart：三段字段，一段要编码</h2><p><code>message_part.hpp:49-77</code>（省略 getter&#x2F;setter）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">    <span class="built_in">FilePart</span>(<span class="type">const</span> std::string&amp; filename, <span class="type">const</span> std::string&amp; mime_type,</span><br><span class="line">             <span class="type">const</span> std::vector&lt;<span class="type">uint8_t</span>&gt;&amp; data)</span><br><span class="line">        : <span class="built_in">filename_</span>(filename), <span class="built_in">mime_type_</span>(mime_type), <span class="built_in">data_</span>(data) &#123;&#125;</span><br><span class="line">    <span class="function">PartKind <span class="title">kind</span><span class="params">()</span> <span class="type">const</span> <span class="keyword">override</span> </span>&#123; <span class="keyword">return</span> PartKind::File; &#125;</span><br><span class="line">    <span class="comment">// clone() 复制三个字段</span></span><br><span class="line"><span class="keyword">private</span>:</span><br><span class="line">    std::string filename_;      <span class="comment">// 叫什么名字 → 给人看</span></span><br><span class="line">    std::string mime_type_;     <span class="comment">// 是什么类型 → 给程序看</span></span><br><span class="line">    std::vector&lt;<span class="type">uint8_t</span>&gt; data_; <span class="comment">// 内容是什么 → 二进制，不假设编码</span></span><br></pre></td></tr></table></figure>
+
+<p><code>message_part.cpp:93-103</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">oss &lt;&lt; <span class="string">&quot;&#123;&quot;</span> &lt;&lt; <span class="string">&quot;\&quot;kind\&quot;:\&quot;file\&quot;,&quot;</span> &lt;&lt; <span class="string">&quot;\&quot;file\&quot;:&#123;&quot;</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;\&quot;filename\&quot;:\&quot;&quot;</span> &lt;&lt; filename_ &lt;&lt; <span class="string">&quot;\&quot;,&quot;</span>     <span class="comment">// ← 裸拼，未转义</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;\&quot;mimeType\&quot;:\&quot;&quot;</span> &lt;&lt; mime_type_ &lt;&lt; <span class="string">&quot;\&quot;,&quot;</span>    <span class="comment">// ← 裸拼，未转义</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;\&quot;data\&quot;:\&quot;&quot;</span> &lt;&lt; <span class="built_in">base64_encode</span>(data_) &lt;&lt; <span class="string">&quot;\&quot;&quot;</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;&#125;&#125;&quot;</span>;</span><br></pre></td></tr></table></figure>
+
+<p><strong>注意不对称</strong>：同一个函数里，<code>data_</code> 被保护了，<code>filename_</code> 和 <code>mime_type_</code> 没有。文件名带引号（<code>my&quot;report&quot;.pdf</code>）→ <code>&quot;filename&quot;:&quot;my&quot;report&quot;.pdf&quot;</code> → 整段 JSON 立刻失效。而文件名往往来自用户上传，这条路径真实可达。</p>
+<p><strong>为什么 data 不能直接当字符串</strong>：<code>std::string</code> 允许 <code>\0</code>，JSON 字符串不允许裸 <code>0x00</code>，<code>0xFF</code> 也不是合法 UTF-8。Base64 把任意字节映射到 64 个可打印字符，是唯一不丢信息的稳妥做法。</p>
+<hr>
+<h2 id="五、DataPart：存的是”一段-JSON-的文本”"><a href="#五、DataPart：存的是”一段-JSON-的文本”" class="headerlink" title="五、DataPart：存的是”一段 JSON 的文本”"></a>五、DataPart：存的是”一段 JSON 的文本”</h2><p><code>message_part.hpp:82-99</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">DataPart</span> : <span class="keyword">public</span> Part &#123;</span><br><span class="line"><span class="keyword">public</span>:</span><br><span class="line">    <span class="function"><span class="keyword">explicit</span> <span class="title">DataPart</span><span class="params">(<span class="type">const</span> std::string&amp; data_json)</span> : data_json_(data_json) &#123;</span>&#125;</span><br><span class="line">    <span class="function">PartKind <span class="title">kind</span><span class="params">()</span> <span class="type">const</span> <span class="keyword">override</span> </span>&#123; <span class="keyword">return</span> PartKind::Data; &#125;</span><br><span class="line">    <span class="function"><span class="type">const</span> std::string&amp; <span class="title">data_json</span><span class="params">()</span> <span class="type">const</span> </span>&#123; <span class="keyword">return</span> data_json_; &#125;</span><br><span class="line">    <span class="function"><span class="type">void</span> <span class="title">set_data_json</span><span class="params">(<span class="type">const</span> std::string&amp; json)</span> </span>&#123; data_json_ = json; &#125;</span><br><span class="line">    <span class="function">std::string <span class="title">to_json</span><span class="params">()</span> <span class="type">const</span> <span class="keyword">override</span></span>;</span><br><span class="line">    <span class="function">std::unique_ptr&lt;Part&gt; <span class="title">clone</span><span class="params">()</span> <span class="type">const</span> <span class="keyword">override</span> </span>&#123; <span class="comment">/* 复制 data_json_ */</span> &#125;</span><br><span class="line"><span class="keyword">private</span>:</span><br><span class="line">    std::string data_json_;</span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p><strong>关键设计选择</strong>：不解析成 <code>nlohmann::json</code> 或 <code>map</code>，而是<strong>原样保存一段 JSON 字符串</strong>。好处是零解析开销、字段完全透传；坏处是不校验、无法按 key 访问。</p>
+<p><code>message_part.cpp:106-113</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">oss &lt;&lt; <span class="string">&quot;&#123;&quot;</span> &lt;&lt; <span class="string">&quot;\&quot;kind\&quot;:\&quot;data\&quot;,&quot;</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;\&quot;data\&quot;:&quot;</span> &lt;&lt; data_json_       <span class="comment">// ← 没有引号，当原始 JSON 值嵌入</span></span><br><span class="line">    &lt;&lt; <span class="string">&quot;&#125;&quot;</span>;</span><br></pre></td></tr></table></figure>
+
+<p>加引号就错了：输出会变成 <code>&quot;data&quot;:&quot;&#123;\&quot;a\&quot;:1&#125;&quot;</code>，对端拿到”一个字符串”而不是”一个对象”，而 A2A 规范里 <code>data</code> 的类型是 object。</p>
+<p><strong>最真实的坑</strong>：<code>data_json_</code> 默认空串，<code>DataPart().to_json()</code> 产出 <code>&#123;&quot;kind&quot;:&quot;data&quot;,&quot;data&quot;:&#125;</code> —— <strong>这不是 JSON</strong>。<code>to_json()</code> 号称输出可解析文本，却在默认构造上直接失败，而且没有任何校验拦它。</p>
+<hr>
+<h2 id="六、escape-json-string：逐支读"><a href="#六、escape-json-string：逐支读" class="headerlink" title="六、escape_json_string：逐支读"></a>六、<code>escape_json_string</code>：逐支读</h2><p><code>message_part.cpp:9-33</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">for</span> (<span class="type">unsigned</span> <span class="type">char</span> c : input) &#123;   <span class="comment">// ← 为什么不是 char</span></span><br><span class="line">    <span class="keyword">switch</span> (c) &#123;</span><br><span class="line">        <span class="keyword">case</span> <span class="string">&#x27;&quot;&#x27;</span>:  oss &lt;&lt; <span class="string">&quot;\\\&quot;&quot;</span>; <span class="keyword">break</span>;</span><br><span class="line">        <span class="keyword">case</span> <span class="string">&#x27;\\&#x27;</span>: oss &lt;&lt; <span class="string">&quot;\\\\&quot;</span>; <span class="keyword">break</span>;</span><br><span class="line">        <span class="keyword">case</span> <span class="string">&#x27;\b&#x27;</span>: <span class="keyword">case</span> <span class="string">&#x27;\f&#x27;</span>: <span class="keyword">case</span> <span class="string">&#x27;\n&#x27;</span>: <span class="keyword">case</span> <span class="string">&#x27;\r&#x27;</span>: <span class="keyword">case</span> <span class="string">&#x27;\t&#x27;</span>: <span class="comment">/* 短转义 */</span> <span class="keyword">break</span>;</span><br><span class="line">        <span class="keyword">default</span>:</span><br><span class="line">            <span class="keyword">if</span> (c &lt; <span class="number">0x20</span>) &#123;        <span class="comment">// 剩余控制字符</span></span><br><span class="line">                oss &lt;&lt; <span class="string">&quot;\\u&quot;</span> &lt;&lt; std::hex &lt;&lt; std::<span class="built_in">setw</span>(<span class="number">4</span>) &lt;&lt; std::<span class="built_in">setfill</span>(<span class="string">&#x27;0&#x27;</span>)</span><br><span class="line">                    &lt;&lt; <span class="built_in">static_cast</span>&lt;<span class="type">int</span>&gt;(c);</span><br><span class="line">            &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">                oss &lt;&lt; <span class="built_in">static_cast</span>&lt;<span class="type">char</span>&gt;(c);   <span class="comment">// 含 UTF-8 高位字节，原样</span></span><br><span class="line">            &#125;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>**① 为什么 <code>unsigned char</code>**：<code>char</code> 多数平台有符号。中文”你”是 <code>0xE4 0xBD 0xA0</code>，<code>0xE4</code> 当有符号是 <code>-28</code>，<code>-28 &lt; 0x20</code> <strong>成立</strong>，于是每个中文字节都被当控制字符转成 <code>\uFFE4</code> 之类。一段中文出去，对端收到一屏乱码。</p>
+<p>**② 为什么用 <code>\uXXXX</code> 而不是 <code>\x</code>**：JSON 只认 <code>\uXXXX</code>，<code>\x09</code> 是 C 的转义，放进 JSON 对端直接报错。</p>
+<p><strong>③ <code>hex</code>&#x2F;<code>setw(4)</code>&#x2F;<code>setfill(&#39;0&#39;)</code> 够不够</strong>：够。<code>\u</code> 后必须恰好四位，<code>setw(4)</code> 保宽度、<code>setfill(&#39;0&#39;)</code> 补零、<code>hex</code> 换进制。值 1 → <code>0001</code>，值 <code>0x1F</code> → <code>001f</code>，小写合法。<code>oss</code> 是局部对象，函数返回即消失，<code>hex</code> 状态不会泄漏到调用方；同一函数内后面插的是 <code>char</code>，也不受整数进制影响。</p>
+<table>
+<thead>
+<tr>
+<th>漏掉的分支</th>
+<th>触发输入</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>不转义 <code>&quot;</code></td>
+<td>带引号的文本</td>
+<td>JSON 提前闭合</td>
+</tr>
+<tr>
+<td>不转义 <code>\</code></td>
+<td><code>C:\temp</code></td>
+<td>对端把 <code>\t</code> 解成制表符，路径被改写</td>
+</tr>
+<tr>
+<td>不转义换行</td>
+<td>多行代码块</td>
+<td>裸换行在 JSON 字符串里非法</td>
+</tr>
+<tr>
+<td>用 <code>char</code> 遍历</td>
+<td>任意中文&#x2F;emoji</td>
+<td>全退化成 <code>\u00XX</code> 乱码</td>
+</tr>
+</tbody></table>
+<p><strong>它的覆盖范围有限</strong>：全项目只有 <code>TextPart::to_json</code> 调用它。<code>FilePart</code> 的 <code>filename</code>&#x2F;<code>mimeType</code>、<code>AgentMessage</code> 的 <code>messageId</code>&#x2F;<code>contextId</code>&#x2F;<code>taskId</code>、<code>AgentTask</code> 的 <code>metadata</code> 全是裸拼。一个函数写对了，不代表项目里字符串都安全。</p>
+<hr>
+<h2 id="七、base64-encode：24-bit-切成-4-个-6-bit"><a href="#七、base64-encode：24-bit-切成-4-个-6-bit" class="headerlink" title="七、base64_encode：24 bit 切成 4 个 6 bit"></a>七、<code>base64_encode</code>：24 bit 切成 4 个 6 bit</h2><p><code>message_part.cpp:36-80</code>（省略部分位运算）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">while</span> (in_len--) &#123;</span><br><span class="line">    char_array_3[i++] = *(bytes_to_encode++);</span><br><span class="line">    <span class="keyword">if</span> (i == <span class="number">3</span>) &#123;                       <span class="comment">// 凑满 3 字节 → 输出 4 字符</span></span><br><span class="line">        char_array_4[<span class="number">0</span>] = (char_array_3[<span class="number">0</span>] &amp; <span class="number">0xfc</span>) &gt;&gt; <span class="number">2</span>;</span><br><span class="line">        <span class="comment">/* b0 低 2 位 + b1 高 4 位 → char_array_4[1]，以此类推 */</span></span><br><span class="line">        <span class="keyword">for</span> (i = <span class="number">0</span>; i &lt; <span class="number">4</span>; i++) ret += base64_chars[char_array_4[i]];</span><br><span class="line">        i = <span class="number">0</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">if</span> (i) &#123;                                <span class="comment">// 尾巴：1 或 2 个字节</span></span><br><span class="line">    <span class="keyword">for</span> (j = i; j &lt; <span class="number">3</span>; j++) char_array_3[j] = <span class="string">&#x27;\0&#x27;</span>;   <span class="comment">// 补零只用于算索引</span></span><br><span class="line">    <span class="keyword">for</span> (j = <span class="number">0</span>; j &lt; i + <span class="number">1</span>; j++) ret += base64_chars[char_array_4[j]];</span><br><span class="line">    <span class="keyword">while</span> (i++ &lt; <span class="number">3</span>) ret += <span class="string">&#x27;=&#x27;</span>;                        <span class="comment">// 补 = 告知字节不足</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>位运算就是”3 个 8 bit 拼成 24 bit，再按 6 bit 切回去”（<code>b0</code> 高 6 位 → <code>p</code>，<code>b0</code> 低 2 位 + <code>b1</code> 高 4 位 → <code>l</code>，依次类推）。</p>
+<p><strong>尾部与 <code>=</code> 数</strong>：剩 1 字节 → 2 字符 + <code>==</code>；剩 2 字节 → 3 字符 + <code>=</code>。源码里 <code>j &lt; i + 1</code> 输出的字符数正好 <code>i + 1</code>，<code>while (i++ &lt; 3)</code> 补的 <code>=</code> 正好 <code>3 - i</code>。<code>&#123;&#39;A&#39;&#125;</code> → <code>i == 1</code> → <code>QQ==</code>，与 RFC 一致。<strong>空输入</strong> <code>in_len == 0</code>，第一轮条件即假，返回空串。</p>
+<p>**这里没有 <code>base64_decode</code>**。只有编码没有解码，直接决定了第九节 file 分支只能造假数据。</p>
+<hr>
+<h2 id="八、三种-to-json-放在一起看"><a href="#八、三种-to-json-放在一起看" class="headerlink" title="八、三种 to_json 放在一起看"></a>八、三种 <code>to_json</code> 放在一起看</h2><table>
+<thead>
+<tr>
+<th>类型</th>
+<th>JSON 骨架</th>
+<th><code>data</code> 里放什么</th>
+<th>是否转义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>TextPart</code></td>
+<td><code>&#123;&quot;kind&quot;:&quot;text&quot;,&quot;text&quot;:&quot;...&quot;&#125;</code></td>
+<td>文本本身</td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><code>FilePart</code></td>
+<td><code>&#123;&quot;kind&quot;:&quot;file&quot;,&quot;file&quot;:&#123;&quot;filename&quot;:..,&quot;mimeType&quot;:..,&quot;data&quot;:&quot;...&quot;&#125;&#125;</code></td>
+<td>Base64 文本</td>
+<td><strong>否</strong>（两个字段裸拼）</td>
+</tr>
+<tr>
+<td><code>DataPart</code></td>
+<td><code>&#123;&quot;kind&quot;:&quot;data&quot;,&quot;data&quot;:&lt;原始JSON&gt;&#125;</code></td>
+<td>未解析的 JSON 值</td>
+<td>不需要，但<strong>不校验</strong></td>
+</tr>
+</tbody></table>
+<p><code>kind</code> 三个值都是<strong>字符串字面量硬编码</strong>。<code>PartKind</code> 枚举有值，却没有 <code>to_string(PartKind)</code>——对比 <code>types.hpp:53-60</code> 里 <code>to_string(MessageRole)</code>、<code>to_string(TaskState)</code> 都写了，这层漏了。加第四种 Part 要改 <code>to_json</code>、<code>from_json</code> 和所有上层判断。</p>
+<h3 id="JSON-键名与-A2A-规范对照"><a href="#JSON-键名与-A2A-规范对照" class="headerlink" title="JSON 键名与 A2A 规范对照"></a>JSON 键名与 A2A 规范对照</h3><table>
+<thead>
+<tr>
+<th>本项目产出</th>
+<th>Google A2A 规范</th>
+<th>一致</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&quot;kind&quot;:&quot;text&quot;</code></td>
+<td><code>kind: &quot;text&quot;</code></td>
+<td>✅</td>
+<td><code>PartBase.kind</code> 就是判别字段</td>
+</tr>
+<tr>
+<td><code>&quot;text&quot;</code></td>
+<td><code>text</code></td>
+<td>✅</td>
+<td>TextPart 唯一必填</td>
+</tr>
+<tr>
+<td><code>&quot;kind&quot;:&quot;file&quot;</code> &#x2F; <code>&quot;file&quot;</code></td>
+<td>同</td>
+<td>✅</td>
+<td>嵌套 FileContent</td>
+</tr>
+<tr>
+<td><code>&quot;filename&quot;</code></td>
+<td><code>name</code></td>
+<td>❌</td>
+<td>规范叫 <code>name</code></td>
+</tr>
+<tr>
+<td><code>&quot;mimeType&quot;</code></td>
+<td><code>mimeType</code></td>
+<td>✅</td>
+<td>规范本身是 camelCase</td>
+</tr>
+<tr>
+<td><code>&quot;data&quot;</code>（Base64）</td>
+<td><code>bytes</code></td>
+<td>❌</td>
+<td>规范的 base64 字段叫 <code>bytes</code></td>
+</tr>
+<tr>
+<td>—（不支持）</td>
+<td><code>uri</code></td>
+<td>❌</td>
+<td>规范允许按 URL 引用文件，本项目只能内联</td>
+</tr>
+<tr>
+<td>—（不支持）</td>
+<td><code>metadata</code></td>
+<td>❌</td>
+<td>三种 Part 都有可选 <code>metadata</code>，本项目全丢</td>
+</tr>
+<tr>
+<td><code>&quot;kind&quot;:&quot;data&quot;</code> &#x2F; <code>&quot;data&quot;</code></td>
+<td>同</td>
+<td>✅</td>
+<td></td>
+</tr>
+</tbody></table>
+<p><strong>命名风格</strong>：线上格式是 <strong>camelCase</strong>（<code>messageId</code>、<code>mimeType</code>、<code>historyLength</code>），C++ 成员是 <strong>snake_case</strong>（<code>message_id_</code>、<code>mime_type_</code>、<code>data_json_</code>），映射手写在 <code>to_json</code>&#x2F;<code>from_json</code> 里、没有集中映射表——<code>mime_type_</code> → <code>mimeType</code> 对上了，<code>filename_</code> → <code>&quot;filename&quot;</code> 没对上。</p>
+<hr>
+<h2 id="九、工厂-Part-from-json：认字，不解析"><a href="#九、工厂-Part-from-json：认字，不解析" class="headerlink" title="九、工厂 Part::from_json：认字，不解析"></a>九、工厂 <code>Part::from_json</code>：认字，不解析</h2><p><code>message_part.cpp:116-164</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">size_t</span> kind_pos = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;kind\&quot;:&quot;</span>);</span><br><span class="line"><span class="keyword">if</span> (kind_pos == std::string::npos) <span class="keyword">return</span> <span class="literal">nullptr</span>;          <span class="comment">// ① 缺 kind</span></span><br><span class="line"><span class="type">size_t</span> kind_start = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;&quot;</span>, kind_pos + <span class="number">7</span>) + <span class="number">1</span>;</span><br><span class="line"><span class="type">size_t</span> kind_end   = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;&quot;</span>, kind_start);</span><br><span class="line">std::string kind  = json.<span class="built_in">substr</span>(kind_start, kind_end - kind_start);</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (kind == <span class="string">&quot;text&quot;</span>) &#123;                                       <span class="comment">// ②</span></span><br><span class="line">    <span class="type">size_t</span> text_pos = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;text\&quot;:&quot;</span>);</span><br><span class="line">    <span class="keyword">if</span> (text_pos != std::string::npos) &#123;</span><br><span class="line">        <span class="type">size_t</span> text_start = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;&quot;</span>, text_pos + <span class="number">7</span>) + <span class="number">1</span>;</span><br><span class="line">        <span class="type">size_t</span> text_end   = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;&quot;</span>, text_start);     <span class="comment">// 取第一个引号就停</span></span><br><span class="line">        <span class="keyword">return</span> std::<span class="built_in">make_unique</span>&lt;TextPart&gt;(json.<span class="built_in">substr</span>(text_start, text_end - text_start));</span><br><span class="line">    &#125;</span><br><span class="line">&#125; <span class="keyword">else</span> <span class="keyword">if</span> (kind == <span class="string">&quot;file&quot;</span>) &#123;                                <span class="comment">// ③</span></span><br><span class="line">    <span class="keyword">return</span> std::<span class="built_in">make_unique</span>&lt;FilePart&gt;(<span class="string">&quot;file.dat&quot;</span>, <span class="string">&quot;application/octet-stream&quot;</span>,</span><br><span class="line">                                      std::<span class="built_in">vector</span>&lt;<span class="type">uint8_t</span>&gt;());</span><br><span class="line">&#125; <span class="keyword">else</span> <span class="keyword">if</span> (kind == <span class="string">&quot;data&quot;</span>) &#123;                                <span class="comment">// ④</span></span><br><span class="line">    <span class="type">size_t</span> data_start = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;data\&quot;:&quot;</span>) + <span class="number">7</span>;</span><br><span class="line">    <span class="type">size_t</span> brace_count = <span class="number">0</span>, data_end = data_start;</span><br><span class="line">    <span class="keyword">for</span> (<span class="type">size_t</span> i = data_start; i &lt; json.<span class="built_in">length</span>(); ++i) &#123;   <span class="comment">// 深度归零即结束</span></span><br><span class="line">        <span class="keyword">if</span> (json[i] == <span class="string">&#x27;&#123;&#x27;</span> || json[i] == <span class="string">&#x27;[&#x27;</span>) brace_count++;</span><br><span class="line">        <span class="keyword">else</span> <span class="keyword">if</span> (json[i] == <span class="string">&#x27;&#125;&#x27;</span> || json[i] == <span class="string">&#x27;]&#x27;</span>) &#123;</span><br><span class="line">            <span class="keyword">if</span> (brace_count &gt; <span class="number">0</span>) brace_count--;</span><br><span class="line">            <span class="keyword">else</span> &#123; data_end = i; <span class="keyword">break</span>; &#125;</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> std::<span class="built_in">make_unique</span>&lt;DataPart&gt;(json.<span class="built_in">substr</span>(data_start, data_end - data_start));</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">return</span> <span class="literal">nullptr</span>;                                             <span class="comment">// ⑤ 未识别 / 载荷缺失</span></span><br></pre></td></tr></table></figure>
+
+<p>工作流是<strong>字符串搜索 → 取子串 → 造对象</strong>，没有 tokenizer，没有栈，没有校验。</p>
+<p><strong>① kind 的容错与脆弱并存</strong>：<code>find(&quot;\&quot;kind\&quot;:&quot;)</code> 只找键名，值前的空格由后续 <code>find(&quot;\&quot;&quot;, ...)</code> 自然跳过，所以 <code>&quot;kind&quot;: &quot;text&quot;</code> 也能解。真正脆的是<strong>无 <code>npos</code> 保护</strong>：<code>kind_end</code> 若是 <code>npos</code>，<code>npos - kind_start</code> 是巨大 <code>size_t</code>，<code>substr</code> 截到末尾——<code>kind</code> 里混进一堆后续内容，三个分支全不命中，返回 <code>nullptr</code>。不崩，但静默丢块。</p>
+<p><strong>② text 分支不反转义</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>输入文本</th>
+<th><code>to_json</code> 产出</th>
+<th><code>from_json</code> 还原</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>hi</code></td>
+<td><code>&quot;hi&quot;</code></td>
+<td><code>hi</code></td>
+<td>对称</td>
+</tr>
+<tr>
+<td><code>他说&quot;好&quot;</code></td>
+<td><code>&quot;他说\&quot;好\&quot;&quot;</code></td>
+<td><code>他说\</code></td>
+<td><strong>截断</strong></td>
+</tr>
+<tr>
+<td>两行 <code>a⏎b</code></td>
+<td><code>&quot;a\nb&quot;</code>（反斜杠+n）</td>
+<td><code>a\nb</code>（<strong>两个字符</strong>）</td>
+<td><strong>没还原</strong></td>
+</tr>
+</tbody></table>
+<p>第三行是”写出有转义、读入没反转义”的典型：<code>escape_json_string</code> 把真换行变成 <code>\</code>+<code>n</code>，<code>from_json</code> 原样收下这两个字符，<code>text()</code> 里就多了两个可见字符。</p>
+<p><strong>③ file 分支完全放弃</strong>：不读 <code>filename</code>、不读 <code>mimeType</code>、不读 <code>data</code>，返回常量，注释也只写 <code>// Simplified file parsing</code>。原因是它缺两样东西：Base64 解码函数，和能正确处理嵌套 <code>&#123;...&#125;</code> 的扫描器。后果是<strong>文件内容在往返中 100% 丢失且不报错</strong>——上层拿到一个合法的 <code>FilePart</code>，<code>data()</code> 为空、<code>filename()</code> 是 <code>file.dat</code>，看起来完全正常。</p>
+<p><strong>④ data 分支数括号，但不跳过字符串</strong>。深度归零即认为结束（<code>&#123;&quot;kind&quot;:&quot;data&quot;,&quot;data&quot;:&#123;&quot;a&quot;:1&#125;&#125;</code> 里 <code>&#123;</code> 让 count→1，内层 <code>&#125;</code> 让 count→0 但继续，最外层 <code>&#125;</code> 才 break），对干净 JSON 是对的。内容里出现括号就崩：</p>
+<table>
+<thead>
+<tr>
+<th><code>data_json_</code></th>
+<th>还原结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&#123;&quot;a&quot;:1&#125;</code> &#x2F; <code>[&quot;x&quot;,&quot;y&quot;]</code></td>
+<td>✅ 对称</td>
+</tr>
+<tr>
+<td><code>&#123;&quot;note&quot;:&quot;a&#125;b&quot;&#125;</code></td>
+<td>❌ 被字符串里的 <code>&#125;</code> 提前截断，缺右括号</td>
+</tr>
+<tr>
+<td><code>&#123;&quot;note&quot;:&quot;&#123;&quot;&#125;</code></td>
+<td>❌ 计数被撑到 2 永不归零，<code>data</code> 变空串</td>
+</tr>
+</tbody></table>
+<p>最后一行尤其糟：<code>data_end</code> 保持初值，<code>substr(.., 0)</code> 得到空串，返回 <code>DataPart(&quot;&quot;)</code>——它的 <code>to_json()</code> 又是非法 JSON（第五节）。</p>
+<p><strong>⑤ <code>nullptr</code> 涵盖三种情况</strong>：未知 <code>kind</code>、<code>kind</code> 认识但载荷字段缺失（<code>&quot;kind&quot;:&quot;text&quot;</code> 却没有 <code>&quot;text&quot;:</code>）、<code>kind</code> 根本没找到。处理权在上层，而 <code>AgentMessage::from_json</code> 的选择是<strong>静默忽略</strong>（<code>if (part) push_back(...)</code>）——没有日志、没有错误码、没有计数。排查”为什么模型没看到我发的文件”时，这一层完全没有痕迹。</p>
+<hr>
+<h2 id="十、三条真实链路"><a href="#十、三条真实链路" class="headerlink" title="十、三条真实链路"></a>十、三条真实链路</h2><h3 id="链路一：文本-Part-的完整往返"><a href="#链路一：文本-Part-的完整往返" class="headerlink" title="链路一：文本 Part 的完整往返"></a>链路一：文本 Part 的完整往返</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">① 构造    TextPart p(&quot;你好，世界&quot;);         └ text_ = UTF-8 十五字节</span><br><span class="line">② 序列化  p.to_json()</span><br><span class="line">            └ escape_json_string：0xE4/0xBD/0xA0… 全部 &gt;= 0x20 → 原样输出</span><br><span class="line">            └ &#123;&quot;kind&quot;:&quot;text&quot;,&quot;text&quot;:&quot;你好，世界&quot;&#125;</span><br><span class="line">          AgentMessage::to_json 再包一层 → &quot;parts&quot;:[&#123;...&#125;]</span><br><span class="line">③ 反序列化 Part::from_json(&quot;&#123;...&#125;&quot;)</span><br><span class="line">            ├ find(&quot;\&quot;kind\&quot;:&quot;) → kind = &quot;text&quot;</span><br><span class="line">            ├ find(&quot;\&quot;text\&quot;:&quot;) → 命中</span><br><span class="line">            ├ text_start 跳过开引号，text_end 找第一个闭引号</span><br><span class="line">            └ TextPart(&quot;你好，世界&quot;)      ← 内容无引号/换行，所以完整</span><br></pre></td></tr></table></figure>
+
+<p><strong>成立的前提是文本里没有引号、没有反斜杠、没有换行</strong>。一旦有，第 ② 步的转义规则和第 ③ 步的扫描规则不匹配，链路断在中间。</p>
+<h3 id="链路二：边界——空-Part-与未知类型"><a href="#链路二：边界——空-Part-与未知类型" class="headerlink" title="链路二：边界——空 Part 与未知类型"></a>链路二：边界——空 Part 与未知类型</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">场景 A：空文本</span><br><span class="line">   TextPart(&quot;&quot;).to_json()  →  &#123;&quot;kind&quot;:&quot;text&quot;,&quot;text&quot;:&quot;&quot;&#125;</span><br><span class="line">   from_json  →  text_start == text_end（同一个引号）→ substr 得 &quot;&quot; → TextPart(&quot;&quot;)   ✓ 对称</span><br><span class="line"></span><br><span class="line">场景 B：默认构造的 DataPart</span><br><span class="line">   DataPart().to_json()   →  &#123;&quot;kind&quot;:&quot;data&quot;,&quot;data&quot;:&#125;        ← 非法 JSON</span><br><span class="line">   from_json  →  第一个字符就是 &#x27;&#125;&#x27;，count == 0 → data_end = data_start → DataPart(&quot;&quot;)</span><br><span class="line"></span><br><span class="line">场景 C：未知 kind</span><br><span class="line">   &#123;&quot;kind&quot;:&quot;audio&quot;,...&#125;   →  nullptr → AgentMessage 里 if (part) 不成立 → 丢掉一块，无日志</span><br><span class="line"></span><br><span class="line">场景 D：kind 认识、载荷缺失</span><br><span class="line">   &#123;&quot;kind&quot;:&quot;text&quot;&#125;        →  text_pos == npos → 落到末尾 → nullptr → 同上静默丢</span><br></pre></td></tr></table></figure>
+
+<p>四个场景只有 A 干净。B 产出非法对象，C&#x2F;D 静默丢内容——<strong>这就是”序列化&#x2F;反序列化不对称”的具体形态</strong>。</p>
+<h3 id="链路三：与-AgentMessage-AgentTask-Artifact-的衔接"><a href="#链路三：与-AgentMessage-AgentTask-Artifact-的衔接" class="headerlink" title="链路三：与 AgentMessage &#x2F; AgentTask &#x2F; Artifact 的衔接"></a>链路三：与 AgentMessage &#x2F; AgentTask &#x2F; Artifact 的衔接</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">AgentMessage::to_json (agent_message.cpp:24-29)</span><br><span class="line">   └ for 每个 part：oss &lt;&lt; parts_[i]-&gt;to_json()，&quot;,&quot; 分隔，外套 [ ]</span><br><span class="line">        ▼</span><br><span class="line">AgentTask::to_json (agent_task.cpp:26-33)</span><br><span class="line">   └ &quot;history&quot;:[ history[0].to_json(), history[1].to_json() ... ]</span><br><span class="line">        └ 一个 Part 写错 → 整个 Task 的 JSON 无效</span><br><span class="line"></span><br><span class="line">反方向：MessageSendParams::from_json → AgentMessage::from_json</span><br><span class="line">                                  → 切出每个 Part → Part::from_json</span><br></pre></td></tr></table></figure>
+
+<p><strong>错误会向上放大</strong>：Part 产出非法 JSON → 消息的 <code>parts</code> 非法 → Task 的 <code>history</code> 非法 → 整个响应体在对端解析失败。但报错点在最外层，跟真正出问题的 <code>FilePart::to_json</code> 隔了三层。</p>
+<p><strong>与 Artifact 不衔接</strong>：<code>Artifact</code>（<code>artifact.hpp:94-101</code>）用 <code>content_</code> + <code>mime_type_</code> + <code>url_</code> 三个字符串字段，<strong>完全不用 Part</strong>。所以同一份 PDF：</p>
+<table>
+<thead>
+<tr>
+<th>走 Message</th>
+<th>走 Artifact</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>FilePart</code>，字节 → Base64 → <code>&quot;data&quot;</code></td>
+<td><code>content_</code> 直接塞内容，或 <code>url_</code> 给链接</td>
+</tr>
+<tr>
+<td>有 <code>filename</code> &#x2F; <code>mimeType</code></td>
+<td>有 <code>name</code> &#x2F; <code>mimeType</code> &#x2F; <code>url</code></td>
+</tr>
+<tr>
+<td>走 <code>base64_encode</code></td>
+<td>不做任何编码</td>
+</tr>
+</tbody></table>
+<p>两套表示，转换必须手写，且没有现成函数（连解码都没有）。</p>
+<hr>
+<h2 id="十一、已知问题"><a href="#十一、已知问题" class="headerlink" title="十一、已知问题"></a>十一、已知问题</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>位置</th>
+<th>问题</th>
+<th>触发条件</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><code>message_part.cpp:98-99</code></td>
+<td><code>filename</code>&#x2F;<code>mimeType</code> 未转义</td>
+<td>文件名含 <code>&quot;</code> 或 <code>\</code></td>
+<td>整段 JSON 非法</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>message_part.cpp:137-139</code></td>
+<td>file 分支不解析，返回固定 <code>file.dat</code></td>
+<td>任何文件往返</td>
+<td>内容 100% 丢失且不报错</td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>message_part.cpp:132-134</code></td>
+<td>text 分支不反转义</td>
+<td>文本含 <code>\&quot;</code> 或 <code>\n</code></td>
+<td>截断 &#x2F; 多出字面 <code>\n</code></td>
+</tr>
+<tr>
+<td>④</td>
+<td><code>message_part.cpp:147-156</code></td>
+<td>data 分支数括号不跳字符串</td>
+<td><code>data</code> 内含括号</td>
+<td>截断或变空串</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td><code>message_part.cpp:110</code></td>
+<td><code>data_json_</code> 为空时直接拼</td>
+<td>默认构造的 <code>DataPart</code></td>
+<td>输出 <code>&quot;data&quot;:&#125;</code> 非法 JSON</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><code>message_part.cpp:120,126</code></td>
+<td>只认 <code>&quot;kind&quot;:</code> 字面量，<code>kind_end</code> 无 <code>npos</code> 保护</td>
+<td>畸形输入</td>
+<td><code>size_t</code> 下溢，认错类型</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td>全文件</td>
+<td>无 JSON 校验、无异常、无日志</td>
+<td>任意畸形输入</td>
+<td>静默返回部分对象或 <code>nullptr</code></td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><code>message_part.hpp:41-45</code></td>
+<td><code>PartKind</code> 没有 <code>to_string</code></td>
+<td>要序列化类型名</td>
+<td>三个字面量在三处硬编码</td>
+</tr>
+<tr>
+<td>⑨</td>
+<td>全文件</td>
+<td>有 <code>base64_encode</code> 无 <code>base64_decode</code></td>
+<td>需要解析文件</td>
+<td>file 分支只能造假数据</td>
+</tr>
+<tr>
+<td>⑩</td>
+<td><code>message_part.hpp</code> 三个类</td>
+<td>都没有 <code>metadata</code> 字段</td>
+<td>对端带 <code>metadata</code></td>
+<td>字段静默丢弃，与规范不符</td>
+</tr>
+<tr>
+<td>⑪</td>
+<td><code>message_part.hpp:52-56,66</code></td>
+<td>构造&#x2F;<code>set_data</code> 按值收 <code>vector&lt;uint8_t&gt;</code></td>
+<td>大文件</td>
+<td>额外一次拷贝，无 move 重载</td>
+</tr>
+</tbody></table>
+<p>①②③ 最值得优先修：它们都让”看起来成功了”的数据在网络上变成垃圾或空壳，排查时没有任何线索。</p>
+<hr>
+<h2 id="十二、索引"><a href="#十二、索引" class="headerlink" title="十二、索引"></a>十二、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>message_part.hpp:13-22</code></td>
+<td><code>Part</code> 抽象基类：3 纯虚（17-19）+ 静态工厂（21）</td>
+</tr>
+<tr>
+<td><code>message_part.hpp:27-44</code></td>
+<td><code>TextPart</code>（<code>explicit</code> 构造 30，字段 <code>text_</code> 43）；<code>FilePart</code> 49-77（构造 52-56，成员 74-76）</td>
+</tr>
+<tr>
+<td><code>message_part.hpp:82-99</code></td>
+<td><code>DataPart</code>；成员 <code>data_json_</code> 在 98</td>
+</tr>
+<tr>
+<td><code>message_part.cpp:9-33</code></td>
+<td><code>escape_json_string</code>；<code>unsigned char</code> 在 11，<code>\uXXXX</code> 在 21-25；<code>base64_encode</code> 36-80（尾部补齐 64-77）</td>
+</tr>
+<tr>
+<td><code>message_part.cpp:83-90</code></td>
+<td><code>TextPart::to_json</code>（唯一转义点）</td>
+</tr>
+<tr>
+<td><code>message_part.cpp:93-103</code></td>
+<td><code>FilePart::to_json</code>；Base64 在 100，两个裸拼字段在 98-99；<code>DataPart::to_json</code> 106-113</td>
+</tr>
+<tr>
+<td><code>message_part.cpp:116-164</code></td>
+<td><code>Part::from_json</code>：kind 定位于 120-123，text 129-136，file 137-139，data 140-160，兜底 163</td>
+</tr>
+<tr>
+<td><code>agent_message.cpp:24-29</code></td>
+<td>消息层拼 <code>&quot;parts&quot;:[...]</code>；72-97 切 Part 子串，<code>nullptr</code> 静默忽略</td>
+</tr>
+<tr>
+<td><code>agent_task.cpp:26-33</code></td>
+<td><code>history</code> 里嵌消息 JSON</td>
+</tr>
+<tr>
+<td><code>artifact.hpp:94-101</code></td>
+<td>Artifact 不走 Part 的另一套字段</td>
+</tr>
+<tr>
+<td><code>types.hpp:41-45</code></td>
+<td><code>PartKind</code> 枚举（缺 <code>to_string</code>）</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>Part 的三句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">三个纯虚 —— kind 给标签、to_json 给编码、clone 给复制，一个都不能少</span><br><span class="line">两种编码 —— 文本走转义，二进制走 Base64，结构化数据直接原样嵌入</span><br><span class="line">一处识别 —— 工厂只做字符串搜索，认不出就返回 nullptr，不抛不记</span><br></pre></td></tr></table></figure>
+
+<p>它足够简单，简单到能被手工拼装；也正因为简单，**”序列化成功”和”反序列化能还原”是两件独立的事**。写出去的那一半基本可信（除了 FilePart 两个裸拼字段），读回来的那一半是妥协的（文件丢失、转义不还原、括号靠数）。</p>
+<p>理解 Part 的价值不在于记住三个类，而在于知道：当一个文件在往返之后变成了 <code>file.dat</code>，问题不在网络，在这一百多行里。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/a2a/04-part/">http://example.com/a2a/04-part/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/A2A/">A2A</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/a2a/05-agent-message/" title="A2A：AgentMessage"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">A2A：AgentMessage</div></div><div class="info-2"><div class="info-item-1">AgentMessage 的职责可以压成一句话：把”谁说的、跟哪次对话有关、要传哪几块内容”打包成一个可复制、可序列化的值对象。 123① 持有   messageId + role + 可选 contextId/taskId + 一组 Part② 拷贝   unique_ptr 不可复制，所以手写 clone，让消息能按值进参数和历史③ 编解码 to_json 拼字符串，from_json 用 find 切字段，两边都不是真解析器  Part 只管内容怎么编码，它管这条消息是谁、属于哪个任务、属于哪段上下文。所以核心是两件事：一个独占所有权的容器为什么必须手写拷贝语义，手写编解码的对称性边界在哪。  一、它在整个项目里的位置123456789101112131415   AgentTask                     MessageSendParams      │ vector&lt;AgentMessage&gt;           │ AgentMessage message_      ▼                               ▼┌─...</div></div></div></a><a class="pagination-related" href="/a2a/03-http-client/" title="A2A：HTTP 与 SSE 客户端"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">A2A：HTTP 与 SSE 客户端</div></div><div class="info-2"><div class="info-item-1">HttpClient 的职责可以压成一句话：把一次 A2A 调用变成一次 curl_easy_perform，字节在回调里流进来，错误在函数尾部统一收口。 它自己不理解 AgentTask、不拼 JSON-RPC，只做三件事： 123① 登记：URL / body / 头 / 超时 翻译成 CURLOPT_*    → curl_easy_setopt② 收字节：库在传输中反复回调，塞进 string 或 StreamContext③ 收口：perform 返回后判错、取状态码、释放句柄  底层是 libcurl 的 easy 接口（http_client.cpp:3 的 #include &lt;curl/curl.h&gt;）——不是 httplib、不是 cpr、不是自己写的 socket。三个请求函数全部同步阻塞，内部一个线程都没起。  一、它在整个项目里的位置12345678910111213  A2AClient                        A2ACardResolversend_message / get_task              res...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/a2a/07-task-artifact/" title="A2A：任务状态与产物"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：任务状态与产物</div></div><div class="info-2"><div class="info-item-1">AgentTask + AgentTaskStatus + Artifact 只干一件事：用一个结构体记住”这次任务到哪了、产出了什么”。 它们不调度、不跑线程、不落库： 123① 记状态：当前阶段 + 该阶段的时间    → AgentTaskStatus（6 个枚举值）② 装产物：任务吐出来的东西           → Artifact（7 个字段，没有 parts）③ 归总：状态 + 产物 + 历史打包       → AgentTask  读懂它的前提是先接受一句话：这里的”状态”只是一个字段，不是一套规则。  一、它在一次任务里的位置123456789101112用户 Message ─────────────┐                          ▼          ┌───────────────────────────────┐          │  AgentTask:  id / context_id  │          ├───────────────────────────────┤          │  status ─────...</div></div></div></a><a class="pagination-related" href="/a2a/01-types/" title="A2A：基础类型与错误处理"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：基础类型与错误处理</div></div><div class="info-2"><div class="info-item-1">core 基础层的职责可以压成一句话：给上面所有层一套共同的词汇表——几个枚举、一串错误码、一个异常类，外加把枚举翻译成网络文本的双向函数。 它自己不发请求、不存任务，只做三件事： 123① 命名：C++ 里怎么叫（enum class MessageRole / TaskState / PartKind / AgentTransport）② 翻译：网络上怎么叫（&quot;agent&quot;、&quot;running&quot; … 正反两个方向，方向不对称）③ 报错：出事后怎么描述（ErrorCode 说明&quot;哪一类&quot; + A2AException 携带&quot;这一次&quot;）  整个 core 只有 4 个文件、约 210 行，但 to_string &#x2F; from_string 的返回值被 models、store、server 反复调用。这一层选择”静默回退”还是”抛异常”，会一路传导到持久化任务的状态。 这就是本文要盯住的那条缝。  一、它在整个项目里的位置123456789101112131415161718         ...</div></div></div></a><a class="pagination-related" href="/a2a/14-redis/" title="A2A：Redis 任务存储"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：Redis 任务存储</div></div><div class="info-2"><div class="info-item-1">RedisTaskStore 的职责可以压成一句话：用 Redis 的 String 存任务 JSON、用 List 存历史消息，让多个进程共享同一份任务状态。 它只做三件事： 123① 连  ：hiredis 建一条 TCP 连接，全实例共用② 串行：一把 std::mutex 保证同一时刻只有一个命令在跑③ 映射：ITaskStore 的 8 个方法 → GET/SET/EXISTS/DEL/RPUSH/LRANGE  它不提供事务、不提供分布式锁、不做 TTL。 这些”多进程共享”场景最需要的东西，它一个都没有——它的定位是”让 demo 的两个 Agent 进程能看见同一份历史”。  一、它在整个项目里的位置123456789101112131415161718     TaskManager（a2a 库）          │  依赖抽象接口          ▼  ┌───────────────────────┐  │      ITaskStore       │  纯虚接口（a2a/server/task_store.hpp）  └───────┬───────...</div></div></div></a><a class="pagination-related" href="/a2a/13-registry/" title="A2A：注册中心与发现"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：注册中心与发现</div></div><div class="info-2"><div class="info-item-1">AgentRegistry &#x2F; RegistryClient 的职责可以压成一句话：让”我知道要找一个 math Agent”变成”我拿到了它的 </div></div></div></a><a class="pagination-related" href="/a2a/00-overview/" title="A2A：一次请求贯穿各模块"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：一次请求贯穿各模块</div></div><div class="info-2"><div class="info-item-1">A2A 的一次 message/send，要穿过 6 站。每一站只做一件事，且只能看到自己手里的东西： 123456① 构造   Part → Message → Params           （模型层，不知道网络）② 封装   Params → JSON-RPC 信封            （协议层，不知道地址）③ 传输   HttpClient → libcurl → HTTP       （传输层，不懂业务）④ 解析   服务端 handler → Params           （业务粘合层）⑤ 调度   TaskManager → 业务回调 → 存储     （任务层）⑥ 回程   逐层解包，还原成 Task / Message   （客户端的反向过程）  理解这篇文章的关键，是不要把它们画成一条”自动异步”的箭头。这里全是同步阻塞调用：CURL 的 perform 不返回，调用栈就停在那里；业务回调返回之前，HTTP 连接线程一直被占着。  一、全链路图1234567891011121314151617181920212223242526272829303132...</div></div></div></a><a class="pagination-related" href="/a2a/06-agent-card/" title="A2A：AgentCard"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：AgentCard</div></div><div class="info-2"><div class="info-item-1">AgentCard 的职责可以压成一句话：把”我是谁、我在哪、我会什么”打包成一段 JSON 字符串，顺便能从对方给的字符串里抠回几个字段。 它自己不做发现、不发请求，只做三件事： 123① 声明：能力标志 + 技能列表 + 接口 URL       → AgentCapabilities / AgentSkill / AgentProvider② 输出：按固定字段顺序拼成 JSON 文本         → AgentCard::to_json③ 恢复：用 find + 括号计数从文本抠字段       → AgentCard::from_json  围绕这三件事，它有 四个类型、一个手写序列化器、一套链式构建 API。理解 AgentCard 就是理解这三样东西怎么互相咬合。  一、它在整个 A2A 里的位置1234567891011      你的服务端                           对方客户端┌───────────────────┐              ┌────────────────────┐│  AgentCard::create│  ...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E6%95%B4%E4%B8%AA%E9%A1%B9%E7%9B%AE%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">1.</span> <span class="toc-text">一、它在整个项目里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%8A%BD%E8%B1%A1%E5%9F%BA%E7%B1%BB%EF%BC%9A%E4%B8%89%E4%B8%AA%E7%BA%AF%E8%99%9A%E5%87%BD%E6%95%B0%E5%90%84%E7%AE%A1%E4%B8%80%E4%BB%B6%E4%BA%8B"><span class="toc-number">2.</span> <span class="toc-text">二、抽象基类：三个纯虚函数各管一件事</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81TextPart%EF%BC%9A%E5%94%AF%E4%B8%80%E4%B8%80%E4%B8%AA%E5%AD%97%E7%AC%A6%E4%B8%B2%E4%BC%9A%E8%A2%AB%E8%BD%AC%E4%B9%89%E7%9A%84%E7%B1%BB%E5%9E%8B"><span class="toc-number">3.</span> <span class="toc-text">三、TextPart：唯一一个字符串会被转义的类型</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81FilePart%EF%BC%9A%E4%B8%89%E6%AE%B5%E5%AD%97%E6%AE%B5%EF%BC%8C%E4%B8%80%E6%AE%B5%E8%A6%81%E7%BC%96%E7%A0%81"><span class="toc-number">4.</span> <span class="toc-text">四、FilePart：三段字段，一段要编码</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81DataPart%EF%BC%9A%E5%AD%98%E7%9A%84%E6%98%AF%E2%80%9D%E4%B8%80%E6%AE%B5-JSON-%E7%9A%84%E6%96%87%E6%9C%AC%E2%80%9D"><span class="toc-number">5.</span> <span class="toc-text">五、DataPart：存的是”一段 JSON 的文本”</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81escape-json-string%EF%BC%9A%E9%80%90%E6%94%AF%E8%AF%BB"><span class="toc-number">6.</span> <span class="toc-text">六、escape_json_string：逐支读</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81base64-encode%EF%BC%9A24-bit-%E5%88%87%E6%88%90-4-%E4%B8%AA-6-bit"><span class="toc-number">7.</span> <span class="toc-text">七、base64_encode：24 bit 切成 4 个 6 bit</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E4%B8%89%E7%A7%8D-to-json-%E6%94%BE%E5%9C%A8%E4%B8%80%E8%B5%B7%E7%9C%8B"><span class="toc-number">8.</span> <span class="toc-text">八、三种 to_json 放在一起看</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#JSON-%E9%94%AE%E5%90%8D%E4%B8%8E-A2A-%E8%A7%84%E8%8C%83%E5%AF%B9%E7%85%A7"><span class="toc-number">8.1.</span> <span class="toc-text">JSON 键名与 A2A 规范对照</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E5%B7%A5%E5%8E%82-Part-from-json%EF%BC%9A%E8%AE%A4%E5%AD%97%EF%BC%8C%E4%B8%8D%E8%A7%A3%E6%9E%90"><span class="toc-number">9.</span> <span class="toc-text">九、工厂 Part::from_json：认字，不解析</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">10.</span> <span class="toc-text">十、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%80%EF%BC%9A%E6%96%87%E6%9C%AC-Part-%E7%9A%84%E5%AE%8C%E6%95%B4%E5%BE%80%E8%BF%94"><span class="toc-number">10.1.</span> <span class="toc-text">链路一：文本 Part 的完整往返</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%BA%8C%EF%BC%9A%E8%BE%B9%E7%95%8C%E2%80%94%E2%80%94%E7%A9%BA-Part-%E4%B8%8E%E6%9C%AA%E7%9F%A5%E7%B1%BB%E5%9E%8B"><span class="toc-number">10.2.</span> <span class="toc-text">链路二：边界——空 Part 与未知类型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%89%EF%BC%9A%E4%B8%8E-AgentMessage-AgentTask-Artifact-%E7%9A%84%E8%A1%94%E6%8E%A5"><span class="toc-number">10.3.</span> <span class="toc-text">链路三：与 AgentMessage &#x2F; AgentTask &#x2F; Artifact 的衔接</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98"><span class="toc-number">11.</span> <span class="toc-text">十一、已知问题</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%BA%8C%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">12.</span> <span class="toc-text">十二、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">13.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

@@ -1,0 +1,539 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>CMakeLists 技术文档 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="CMakeLists.txt 的职责可以压成一句话：它把 6 个 .cpp 变成 1 个可执行文件，再把 5 个 .cpp 变成 5 个共享库。 理解它要区分三个时刻，很多”为什么这样写”的答案都在这个区分里： 123配置期（configure）  CMake 读 CMakeLists，检查工具链、生成 version.h、查依赖、登记目标生成期（generate）   写出 Makefile &#x2F;">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CMakeLists 技术文档">
+<meta property="og:url" content="http://example.com/mcp-server/cmake/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="CMakeLists.txt 的职责可以压成一句话：它把 6 个 .cpp 变成 1 个可执行文件，再把 5 个 .cpp 变成 5 个共享库。 理解它要区分三个时刻，很多”为什么这样写”的答案都在这个区分里： 123配置期（configure）  CMake 读 CMakeLists，检查工具链、生成 version.h、查依赖、登记目标生成期（generate）   写出 Makefile &#x2F;">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:21:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.952Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="源码分析">
+<meta property="article:tag" content="MCP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "CMakeLists 技术文档",
+  "url": "http://example.com/mcp-server/cmake/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:21:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.952Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/mcp-server/cmake/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'CMakeLists 技术文档',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">CMakeLists 技术文档</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">CMakeLists 技术文档</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:21:00.000Z" title="Created 2026-11-09 09:21:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.952Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/MCP-Server/">MCP Server</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>CMakeLists.txt</code> 的职责可以压成一句话：<strong>它把 6 个 <code>.cpp</code> 变成 1 个可执行文件，再把 5 个 <code>.cpp</code> 变成 5 个共享库。</strong></p>
+<p>理解它要区分<strong>三个时刻</strong>，很多”为什么这样写”的答案都在这个区分里：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">配置期（configure）  CMake 读 CMakeLists，检查工具链、生成 version.h、查依赖、登记目标</span><br><span class="line">生成期（generate）   写出 Makefile / build.ninja / compile_commands.json</span><br><span class="line">构建期（build）      make/ninja 调编译器，产出 mcp_server 和 5 个 .so</span><br></pre></td></tr></table></figure>
+
+<p><code>configure_file</code>、<code>find_package</code>、<code>add_subdirectory</code> 发生在<strong>配置期</strong>；<code>set(CMAKE_CXX_STANDARD 20)</code> 影响的是<strong>构建期</strong>命令行；而 <code>add_library(... SHARED)</code> 到<strong>构建期</strong>才真正 <code>gcc -shared</code>。</p>
+<hr>
+<h2 id="一、整体结构"><a href="#一、整体结构" class="headerlink" title="一、整体结构"></a>一、整体结构</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line">CMakeLists.txt（顶层，75 行）</span><br><span class="line"> │</span><br><span class="line"> ├─ 1-2     项目声明：名字 mcp_server（决定可执行文件名）</span><br><span class="line"> ├─ 4-5     语言标准：C++20</span><br><span class="line"> ├─ 7-11    版本号：0.8.0 → PROJECT_VERSION</span><br><span class="line"> ├─ 13-16   生成 version.h（配置期）</span><br><span class="line"> ├─ 18      查线程库</span><br><span class="line"> ├─ 20-28   源码清单（6 个 cpp）</span><br><span class="line"> ├─ 30      可执行目标</span><br><span class="line"> ├─ 32-41   头文件搜索路径</span><br><span class="line"> ├─ 43      链接 pthread</span><br><span class="line"> ├─ 45-57   平台差异（Windows 要 ws2_32）</span><br><span class="line"> ├─ 59-65   静态链接 libgcc/libstdc++</span><br><span class="line"> └─ 67-75   插件子目录（foreach + EXISTS 判断）</span><br><span class="line">                │</span><br><span class="line">                ▼</span><br><span class="line">        plugins/*/CMakeLists.txt（5 份，各 34 行）</span><br><span class="line">                │</span><br><span class="line">                ▼</span><br><span class="line">        build/</span><br><span class="line">        ├── mcp_server</span><br><span class="line">        └── plugins/</span><br><span class="line">            ├── weather/libweather.so</span><br><span class="line">            ├── sleep/libsleep.so</span><br><span class="line">            ├── code-review/libcodereview.so</span><br><span class="line">            ├── bacio-quote/libbacio-quote.so</span><br><span class="line">            └── notification/libnotification.so</span><br></pre></td></tr></table></figure>
+
+<p>一个容易被忽略的事实：<strong>顶层文件从头到尾没有出现”插件”这个词</strong>，直到第 67 行。也就是说主要部分（1-65 行）只关心”可执行文件”，插件是追加在末尾的独立话题。</p>
+<hr>
+<h2 id="二、逐段拆解"><a href="#二、逐段拆解" class="headerlink" title="二、逐段拆解"></a>二、逐段拆解</h2><h3 id="2-1-项目声明（1-2）"><a href="#2-1-项目声明（1-2）" class="headerlink" title="2.1 项目声明（1-2）"></a>2.1 项目声明（1-2）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">cmake_minimum_required</span>(VERSION <span class="number">3.20</span>)</span><br><span class="line"><span class="keyword">project</span>(mcp_server)</span><br></pre></td></tr></table></figure>
+
+<p><code>cmake_minimum_required</code> 有两个作用：<strong>声明你需要的最低版本</strong>，同时<strong>把策略（policy）锁到该版本的行为</strong>。写 3.20 意味着”3.20 之后引入的新行为默认不开”，避免同一个项目在不同 CMake 上表现不一致。</p>
+<p><code>project(mcp_server)</code> 会设置几个变量，其中最有用的是：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">PROJECT_NAME        = mcp_server</span><br><span class="line">PROJECT_SOURCE_DIR  = 源码根目录</span><br><span class="line">PROJECT_BINARY_DIR  = 构建根目录</span><br></pre></td></tr></table></figure>
+
+<p><code>PROJECT_NAME</code> 直接决定可执行文件名——第 30 行 <code>add_executable($&#123;PROJECT_NAME&#125; ...)</code> 用的就是它。所以：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">project(mcp_server)   →  build/mcp_server</span><br><span class="line">project(mcp-server)   →  build/mcp-server</span><br></pre></td></tr></table></figure>
+
+<p>这个差别在实践中有真实影响：<code>test/configuration-stdio-linux.json</code> 里写死了可执行文件名，改名后客户端就拉不起服务端。</p>
+<p><code>project()</code> 默认还会启用 C 和 CXX 两种语言。本项目没有 C 源文件，但插件里可能有——保留默认更省事。</p>
+<h3 id="2-2-语言标准（4-5）"><a href="#2-2-语言标准（4-5）" class="headerlink" title="2.2 语言标准（4-5）"></a>2.2 语言标准（4-5）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">set</span>(CMAKE_CXX_STANDARD <span class="number">20</span>)</span><br><span class="line"><span class="keyword">set</span>(CMAKE_CXX_STANDARD_REQUIRED <span class="keyword">True</span>)</span><br></pre></td></tr></table></figure>
+
+<p>第一行只是”<strong>希望</strong>用 C++20”——编译器不支持时 CMake 会<strong>降级</strong>。第二行才是”<strong>必须</strong>“，降级就报错。</p>
+<p>没有设 <code>CMAKE_CXX_EXTENSIONS OFF</code>，所以默认允许 <code>-std=gnu++20</code>（带 GCC 扩展）。想严格 ISO 的话要补一行：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">set</span>(CMAKE_CXX_EXTENSIONS <span class="keyword">OFF</span>)     <span class="comment"># 变成 -std=c++20</span></span><br></pre></td></tr></table></figure>
+
+<p>本项目的代码用到了 <code>std::filesystem</code>、<code>std::thread</code>、<code>std::shared_mutex</code>、<code>std::optional</code>、结构化绑定，都属于 C++17&#x2F;20，所以这个设置是必要的。</p>
+<h3 id="2-3-版本号（7-11）"><a href="#2-3-版本号（7-11）" class="headerlink" title="2.3 版本号（7-11）"></a>2.3 版本号（7-11）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">set</span>(PROJECT_VERSION_MAJOR <span class="number">0</span>)</span><br><span class="line"><span class="keyword">set</span>(PROJECT_VERSION_MINOR <span class="number">8</span>)</span><br><span class="line"><span class="keyword">set</span>(PROJECT_VERSION_PATCH <span class="number">0</span>)</span><br><span class="line"><span class="keyword">set</span>(PROJECT_VERSION <span class="string">&quot;$&#123;PROJECT_VERSION_MAJOR&#125;.$&#123;PROJECT_VERSION_MINOR&#125;.$&#123;PROJECT_VERSION_PATCH&#125;&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<p>这是<strong>手写三件套</strong>，而不是 <code>project(mcp_server VERSION 0.8.0)</code>。</p>
+<p>两者都能得到 <code>PROJECT_VERSION</code>，但手写版本多出三个独立变量（<code>_MAJOR</code>&#x2F;<code>_MINOR</code>&#x2F;<code>_PATCH</code>），正好被 <code>version.h.in</code> 逐个占位使用：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">define</span> PROJECT_VERSION_MAJOR @PROJECT_VERSION_MAJOR@</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> PROJECT_VERSION_MINOR @PROJECT_VERSION_MINOR@</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> PROJECT_VERSION_PATCH @PROJECT_VERSION_PATCH@</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> PROJECT_VERSION <span class="string">&quot;@PROJECT_VERSION@&quot;</span></span></span><br></pre></td></tr></table></figure>
+
+<p>如果用 <code>project(... VERSION ...)</code>，CMake 会自动生成这些变量，写法可以简化——但当前这种写法也没错，只是多两行。</p>
+<p><strong>版本号流向了三个地方</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">version.h → main.cpp 的启动日志       &quot;Starting mcp-server v0.8.0&quot;</span><br><span class="line">          → Server::InitializeCmd     serverInfo.version</span><br><span class="line">          → 客户端看到的协议握手信息</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-4-configure-file（13-16）"><a href="#2-4-configure-file（13-16）" class="headerlink" title="2.4 configure_file（13-16）"></a>2.4 <code>configure_file</code>（13-16）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">configure_file</span>(</span><br><span class="line">    <span class="variable">$&#123;CMAKE_CURRENT_SOURCE_DIR&#125;</span>/version.h.in</span><br><span class="line">    <span class="variable">$&#123;CMAKE_CURRENT_BINARY_DIR&#125;</span>/version.h</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
+
+<p>这是<strong>配置期</strong>唯一”写文件”的动作。它把模板里的 <code>@VAR@</code> 替换成当前 CMake 变量的值，输出到构建目录。</p>
+<p>为什么必须写到 <code>$&#123;CMAKE_CURRENT_BINARY_DIR&#125;</code>（即 <code>build/</code>）而不是源码目录：</p>
+<table>
+<thead>
+<tr>
+<th>写到源码目录</th>
+<th>写到构建目录</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>污染源码树</td>
+<td>源码树保持只读</td>
+</tr>
+<tr>
+<td>多个构建配置（Debug&#x2F;Release）互相覆盖</td>
+<td>各自一份</td>
+</tr>
+<tr>
+<td>需要把它加进 <code>.gitignore</code></td>
+<td>天然不用管</td>
+</tr>
+</tbody></table>
+<p>所以第 32-41 行的 include 路径里必须有 <code>$&#123;CMAKE_CURRENT_BINARY_DIR&#125;</code>，否则 <code>#include &quot;version.h&quot;</code> 找不到：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">target_include_directories</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> PRIVATE</span><br><span class="line">        ...</span><br><span class="line">        <span class="variable">$&#123;CMAKE_CURRENT_BINARY_DIR&#125;</span>      <span class="comment"># ← 为了 version.h</span></span><br><span class="line">)</span><br></pre></td></tr></table></figure>
+
+<p><code>configure_file</code> 还有一个隐含行为：<strong>只有内容变化时才重写文件</strong>，所以不会每次 <code>make</code> 都触发全量重编。</p>
+<h3 id="2-5-查依赖（18）"><a href="#2-5-查依赖（18）" class="headerlink" title="2.5 查依赖（18）"></a>2.5 查依赖（18）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">find_package</span>(Threads REQUIRED)</span><br></pre></td></tr></table></figure>
+
+<p><code>Threads</code> 是一个 CMake 内置模块（<code>FindThreads.cmake</code>），它做的是”探测这台机器上 pthread 怎么用”：</p>
+<ul>
+<li>Linux：通常不需要额外 <code>-l</code>，glibc 2.34 之后 <code>pthread_*</code> 已经并进 libc</li>
+<li>老 Linux：需要 <code>-pthread</code></li>
+<li>macOS：<code>-pthread</code> 是空操作，用系统自带</li>
+<li>Windows：可能不存在，但 <code>Threads::Threads</code> 会退化成空</li>
+</ul>
+<p><code>REQUIRED</code> 表示找不到就报错停止。得到的是一个<strong>导入目标</strong> <code>Threads::Threads</code>，第 43 行链接它：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">target_link_libraries</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> PRIVATE Threads::Threads)</span><br></pre></td></tr></table></figure>
+
+<p>导入目标的好处：它自带 <code>INTERFACE_COMPILE_OPTIONS</code>（例如 <code>-pthread</code>），链接它的目标会自动继承编译选项。手写 <code>-lpthread</code> 就没有这个效果。</p>
+<h3 id="2-6-源码清单（20-28）"><a href="#2-6-源码清单（20-28）" class="headerlink" title="2.6 源码清单（20-28）"></a>2.6 源码清单（20-28）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">set</span>(SOURCES</span><br><span class="line">    src/main.cpp</span><br><span class="line">    src/loader/PluginsLoader.cpp</span><br><span class="line">    src/transport/StdioTransport.cpp</span><br><span class="line">    src/transport/SseTransport.cpp</span><br><span class="line">    src/transport/HttpStreamTransport.cpp</span><br><span class="line">    src/server/Server.cpp</span><br><span class="line">)</span><br></pre></td></tr></table></figure>
+
+<p>**显式列举，不用 <code>file(GLOB ...)</code>**。这不是风格问题，是正确性问题：</p>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>新增文件时</th>
+<th>删除文件时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>file(GLOB)</code></td>
+<td>需要手动重新跑 CMake</td>
+<td>下次配置才会发现”文件没了”</td>
+</tr>
+<tr>
+<td>显式清单</td>
+<td>必须改 CMakeLists（好，看得见）</td>
+<td>必须改 CMakeLists</td>
+</tr>
+</tbody></table>
+<p>CMake 官方文档明确不推荐 GLOB 收集源文件，原因就是”文件系统变了但构建系统不知道”。</p>
+<p>这 6 个文件对应 6 个 <code>.cpp</code>，但注意<strong>头文件没列</strong>——头文件不需要列，编译器通过 <code>#include</code> 自己找。列了反而要维护。</p>
+<p>还有一个坑值得记：文件名必须和实际文件名一字不差。本项目历史上曾把 <code>PluginsLoader.cpp</code> 写成 <code>PluginLoader.cpp</code>（少一个 s），报错信息是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Cannot find source file: src/loader/PluginLoader.cpp</span><br></pre></td></tr></table></figure>
+
+<p>这类错误在配置期就能暴露，比编译期好查得多。</p>
+<h3 id="2-7-目标与头文件路径（30-41）"><a href="#2-7-目标与头文件路径（30-41）" class="headerlink" title="2.7 目标与头文件路径（30-41）"></a>2.7 目标与头文件路径（30-41）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">add_executable</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> <span class="variable">$&#123;SOURCES&#125;</span>)</span><br><span class="line"></span><br><span class="line"><span class="keyword">target_include_directories</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> PRIVATE</span><br><span class="line">        <span class="keyword">include</span></span><br><span class="line">        src</span><br><span class="line">        src/transport</span><br><span class="line">        src/interface</span><br><span class="line">        src/utils</span><br><span class="line">        libs_tier_01/aixlog-<span class="number">1.5</span>.<span class="number">0</span>/<span class="keyword">include</span></span><br><span class="line">        libs_tier_01/alpaca-<span class="number">0.2</span>.<span class="number">1</span>/<span class="keyword">include</span></span><br><span class="line">        <span class="variable">$&#123;CMAKE_CURRENT_BINARY_DIR&#125;</span></span><br><span class="line">)</span><br></pre></td></tr></table></figure>
+
+<p><code>add_executable</code> 只是”登记”：告诉 CMake 有这么个目标、由这些源文件构成。真正生成编译命令是后面的事。</p>
+<p><code>target_include_directories</code> 里的每一行都对应源码里的一种 <code>#include</code> 写法：</p>
+<table>
+<thead>
+<tr>
+<th>目录</th>
+<th>支撑的 include 写法</th>
+<th>谁在用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>include</code></td>
+<td><code>#include &quot;httplib.h&quot;</code> <code>#include &quot;json.hpp&quot;</code> <code>#include &quot;popl.hpp&quot;</code></td>
+<td>几乎所有人</td>
+</tr>
+<tr>
+<td><code>src</code></td>
+<td><code>#include &quot;server/Server.h&quot;</code> <code>#include &quot;loader/PluginsLoader.h&quot;</code></td>
+<td>main.cpp</td>
+</tr>
+<tr>
+<td><code>src/transport</code></td>
+<td><code>#include &quot;StdioTransport.h&quot;</code></td>
+<td>main.cpp</td>
+</tr>
+<tr>
+<td><code>src/interface</code></td>
+<td><code>#include &quot;ITransport.h&quot;</code> <code>#include &quot;PluginAPI.h&quot;</code></td>
+<td>transport 和插件</td>
+</tr>
+<tr>
+<td><code>src/utils</code></td>
+<td><code>#include &quot;SessionBuilder.h&quot;</code></td>
+<td><code>HttpStreamTransport.cpp</code></td>
+</tr>
+<tr>
+<td><code>libs_tier_01/aixlog...</code></td>
+<td><code>#include &quot;aixlog.hpp&quot;</code></td>
+<td>main.cpp、各 transport</td>
+</tr>
+<tr>
+<td><code>$&#123;CMAKE_CURRENT_BINARY_DIR&#125;</code></td>
+<td><code>#include &quot;version.h&quot;</code></td>
+<td>main.cpp、Server.cpp</td>
+</tr>
+</tbody></table>
+<p>**为什么是 <code>PRIVATE</code>**：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">PRIVATE   → 只用我自己编，不传给依赖我的人</span><br><span class="line">PUBLIC    → 我用，依赖我的人也继承</span><br><span class="line">INTERFACE → 我不用，只传给别人</span><br></pre></td></tr></table></figure>
+
+<p>本项目没有被别人 <code>add_subdirectory</code> 依赖（插件是独立目标），所以全部 <code>PRIVATE</code> 是正确的。</p>
+<p><strong><code>libs_tier_01/alpaca-0.2.1/include</code> 这个目录并不存在</strong>，但配置不会报错——<code>target_include_directories</code> 对 <code>PRIVATE</code> 的非存在目录是宽容的，只会生成一个指向空目录的 <code>-I</code>。它唯一的后果是：如果哪天有人 <code>#include &lt;alpaca/...&gt;</code>，会得到”找不到头文件”，而不是”这是哪个库”的清晰提示。属于遗留配置。</p>
+<h3 id="2-8-平台差异与链接选项（43-65）"><a href="#2-8-平台差异与链接选项（43-65）" class="headerlink" title="2.8 平台差异与链接选项（43-65）"></a>2.8 平台差异与链接选项（43-65）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">target_link_libraries</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> PRIVATE Threads::Threads)</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(WIN32)</span><br><span class="line">    <span class="keyword">target_link_libraries</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> PRIVATE ws2_32)</span><br><span class="line"><span class="keyword">else</span>()</span><br><span class="line">    <span class="comment"># POSIX 下 socket 函数通常在 libc 里，不用显式链接</span></span><br><span class="line"><span class="keyword">endif</span>()</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(CMAKE_COMPILER_IS_GNUCC <span class="keyword">OR</span> CMAKE_CXX_COMPILER_ID <span class="keyword">MATCHES</span> <span class="string">&quot;Clang&quot;</span>)</span><br><span class="line">    <span class="keyword">if</span>(WIN32)</span><br><span class="line">        <span class="keyword">target_link_options</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> PRIVATE <span class="string">&quot;-static-libgcc&quot;</span> <span class="string">&quot;-static-libstdc++&quot;</span> <span class="string">&quot;-static&quot;</span>)</span><br><span class="line">    <span class="keyword">elseif</span>(UNIX <span class="keyword">AND</span> <span class="keyword">NOT</span> APPLE)</span><br><span class="line">        <span class="keyword">target_link_options</span>(<span class="variable">$&#123;PROJECT_NAME&#125;</span> PRIVATE <span class="string">&quot;-static-libgcc&quot;</span> <span class="string">&quot;-static-libstdc++&quot;</span>)</span><br><span class="line">    <span class="keyword">endif</span>()</span><br><span class="line"><span class="keyword">endif</span>()</span><br></pre></td></tr></table></figure>
+
+<p>三件事：</p>
+<p><strong>① Windows 需要 <code>ws2_32</code>。</strong> <code>httplib</code> 内部用 Winsock，<code>socket</code>&#x2F;<code>bind</code>&#x2F;<code>listen</code> 都在 <code>ws2_32.lib</code> 里。POSIX 上这些函数在 libc 中，不需要额外链接——所以 <code>else</code> 分支是空的（只剩注释）。</p>
+<p><strong>② <code>-static-libgcc -static-libstdc++</code> 是”半静态”。</strong> 它把 <code>libstdc++</code>、<code>libgcc</code> 静态链进可执行文件，但不影响 libc：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 效果对比</span></span><br><span class="line">ldd build/mcp_server</span><br><span class="line">    libstdc++.so.6 =&gt; not found      ← 用了 -static-libstdc++ 就没有这行</span><br><span class="line">    libc.so.6 =&gt; ...</span><br></pre></td></tr></table></figure>
+
+<p>好处：拷到没有匹配 <code>libstdc++</code> 的机器上也能跑。<br>代价：可执行文件变大（本项目 20 MB）。<br>注意：Windows 上还多一个 <code>-static</code>，那是全静态，连 CRT 都进去了。</p>
+<p><strong>③ <code>CMAKE_COMPILER_IS_GNUCC</code> 是遗留变量名。</strong> 它判断的是 <strong>C 编译器</strong>是不是 GNU，而项目其实只有 C++ 源文件。更准确的写法是只看 <code>CMAKE_CXX_COMPILER_ID MATCHES &quot;GNU|Clang&quot;</code>。现在能工作，只是因为它恰好和 CXX 编译器同时成立。</p>
+<h3 id="2-9-插件子目录（67-75）"><a href="#2-9-插件子目录（67-75）" class="headerlink" title="2.9 插件子目录（67-75）"></a>2.9 插件子目录（67-75）</h3><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># Example Plugins</span></span><br><span class="line"><span class="comment"># 插件子目录存在才加入构建：本副本尚未包含 plugins/ 时自动跳过，避免配置失败</span></span><br><span class="line"><span class="keyword">foreach</span>(plugin weather sleep code-review bacio-quote notification)</span><br><span class="line">    <span class="keyword">if</span>(<span class="keyword">EXISTS</span> <span class="string">&quot;$&#123;CMAKE_CURRENT_SOURCE_DIR&#125;/plugins/$&#123;plugin&#125;/CMakeLists.txt&quot;</span>)</span><br><span class="line">        <span class="keyword">add_subdirectory</span>(plugins/<span class="variable">$&#123;plugin&#125;</span>)</span><br><span class="line">    <span class="keyword">else</span>()</span><br><span class="line">        <span class="keyword">message</span>(STATUS <span class="string">&quot;mcp-server: skip missing plugin &#x27;$&#123;plugin&#125;&#x27;&quot;</span>)</span><br><span class="line">    <span class="keyword">endif</span>()</span><br><span class="line"><span class="keyword">endforeach</span>()</span><br></pre></td></tr></table></figure>
+
+<p>这段是”配置期”的最后一步，也是<strong>最容易让配置失败</strong>的一步。</p>
+<p>原始写法是五行 <code>add_subdirectory(plugins/xxx)</code>。问题是：<code>add_subdirectory</code> 遇到不存在的目录会<strong>直接报错并终止配置</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">CMake Error at CMakeLists.txt:67 (add_subdirectory):</span><br><span class="line">  add_subdirectory given source &quot;plugins/weather&quot; which is not an existing directory.</span><br></pre></td></tr></table></figure>
+
+<p>而”只有一部分插件”是很常见的状态（刚 clone、只想要某个插件、插件在别的仓库）。改成 <code>foreach + EXISTS</code> 之后：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">插件存在  → add_subdirectory，编出 .so</span><br><span class="line">插件缺失  → message(STATUS ...)，配置照常继续</span><br></pre></td></tr></table></figure>
+
+<p>配置输出会明确告诉你缺了什么：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">-- mcp-server: skip missing plugin &#x27;weather&#x27;</span><br></pre></td></tr></table></figure>
+
+<p><strong><code>add_subdirectory</code> 的语义</strong>也要清楚：它不是”复制文件”，而是<strong>在子目录里再执行一份 CMakeLists</strong>，并且<strong>共享父作用域的变量</strong>（所以子文件里能直接用 <code>$&#123;PROJECT_SOURCE_DIR&#125;</code>）。</p>
+<hr>
+<h2 id="三、插件侧的-CMakeLists（34-行，五份几乎相同）"><a href="#三、插件侧的-CMakeLists（34-行，五份几乎相同）" class="headerlink" title="三、插件侧的 CMakeLists（34 行，五份几乎相同）"></a>三、插件侧的 CMakeLists（34 行，五份几乎相同）</h2><p>以 <code>plugins/sleep/CMakeLists.txt</code> 为例：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">cmake_minimum_required</span>(VERSION <span class="number">3.10</span>)</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(MINGW)</span><br><span class="line">    <span class="keyword">set</span>(CMAKE_CXX_FLAGS <span class="string">&quot;$&#123;CMAKE_CXX_FLAGS&#125; -static-libgcc -static-libstdc++&quot;</span>)</span><br><span class="line">    <span class="keyword">set</span>(CMAKE_C_FLAGS <span class="string">&quot;$&#123;CMAKE_C_FLAGS&#125; -static-libgcc&quot;</span>)</span><br><span class="line">    <span class="keyword">set</span>(CMAKE_EXE_LINKER_FLAGS <span class="string">&quot;$&#123;CMAKE_EXE_LINKER_FLAGS&#125; -static&quot;</span>)</span><br><span class="line">    <span class="keyword">link_libraries</span>(pthread)</span><br><span class="line"><span class="keyword">endif</span>()</span><br><span class="line"></span><br><span class="line"><span class="keyword">add_library</span>(sleep SHARED</span><br><span class="line">        <span class="variable">$&#123;PROJECT_SOURCE_DIR&#125;</span>/plugins/sleep/Sleep.cpp</span><br><span class="line">)</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(UNIX)</span><br><span class="line">    <span class="keyword">set_target_properties</span>(sleep PROPERTIES POSITION_INDEPENDENT_CODE <span class="keyword">ON</span>)</span><br><span class="line"><span class="keyword">endif</span>()</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(WIN32)</span><br><span class="line">    <span class="keyword">target_link_libraries</span>(sleep PRIVATE <span class="string">&quot;-static -static-libgcc -static-libstdc++ -lpthread&quot;</span>)</span><br><span class="line"><span class="keyword">else</span>()</span><br><span class="line">    <span class="keyword">find_package</span>(Threads REQUIRED)</span><br><span class="line">    <span class="keyword">target_link_libraries</span>(sleep PRIVATE Threads::Threads)</span><br><span class="line"><span class="keyword">endif</span>()</span><br><span class="line"></span><br><span class="line"><span class="keyword">target_compile_definitions</span>(sleep PRIVATE SLEEP_EXPORTS)</span><br><span class="line"><span class="keyword">target_include_directories</span>(sleep PRIVATE <span class="variable">$&#123;PROJECT_SOURCE_DIR&#125;</span>/<span class="keyword">include</span> <span class="variable">$&#123;PROJECT_SOURCE_DIR&#125;</span>/src/interface)</span><br></pre></td></tr></table></figure>
+
+<p>五个要点：</p>
+<p><strong>① <code>add_library(... SHARED)</code> 产出 <code>libsleep.so</code>。</strong> 名字里的 <code>lib</code> 前缀和 <code>.so</code> 后缀是 CMake 自动加的（Windows 上是 <code>sleep.dll</code>）。产物落在：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">build/plugins/sleep/libsleep.so</span><br></pre></td></tr></table></figure>
+
+<p><strong>② <code>POSITION_INDEPENDENT_CODE ON</code>（PIC）是必须的。</strong> 共享库要被加载到任意地址，代码必须位置无关。<code>SHARED</code> 目标在多数平台默认开 PIC，但显式写上更稳（尤其是某些交叉编译工具链）。</p>
+<p><strong>③ 源文件路径用 <code>$&#123;PROJECT_SOURCE_DIR&#125;/plugins/sleep/Sleep.cpp</code>。</strong> 因为子目录里的 <code>CMAKE_CURRENT_SOURCE_DIR</code> 是 <code>plugins/sleep</code>，而 <code>PROJECT_SOURCE_DIR</code> 是项目根。用绝对路径可以避免”相对谁”的歧义。</p>
+<p><strong>④ <code>SLEEP_EXPORTS</code> 宏定义了但从没用。</strong> 源码里没有 <code>#ifdef SLEEP_EXPORTS</code>，所以这一行是空转。原意大概是给 <code>__declspec(dllexport)</code> 用——但本项目用的是 <code>PLUGIN_API</code> 宏（在 <code>PluginAPI.h</code> 里），与这个定义无关。</p>
+<p><strong>⑤ 子模块也调了 <code>find_package(Threads REQUIRED)</code>。</strong> 父文件已经查过一次，这里再查一次是幂等的（CMake 会缓存结果），不影响正确性，只是冗余。</p>
+<h3 id="为什么-p-直接指向-build-plugins-就能扫到"><a href="#为什么-p-直接指向-build-plugins-就能扫到" class="headerlink" title="为什么 -p 直接指向 build/plugins 就能扫到"></a>为什么 <code>-p</code> 直接指向 <code>build/plugins</code> 就能扫到</h3><p>因为插件产物是<strong>分层</strong>的：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">build/plugins/</span><br><span class="line">├── weather/libweather.so</span><br><span class="line">├── sleep/libsleep.so</span><br><span class="line">├── code-review/libcodereview.so</span><br><span class="line">├── bacio-quote/libbacio-quote.so</span><br><span class="line">├── notification/libnotification.so</span><br><span class="line">└── .staging/                       ← 运行时才会出现</span><br></pre></td></tr></table></figure>
+
+<p>而 <code>PluginsLoader::LoadPlugins</code> 用的是 <code>recursive_directory_iterator</code>，所以 <code>-p build/plugins</code> 能递归扫到所有子目录里的 <code>.so</code>，不需要把它们摊平到一层。</p>
+<p><strong>这是 CMake 侧的目录结构与运行时的加载逻辑之间唯一的耦合点</strong>，改任意一边都要检查另一边。</p>
+<hr>
+<h2 id="四、常用命令"><a href="#四、常用命令" class="headerlink" title="四、常用命令"></a>四、常用命令</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 配置（生成构建系统 + version.h + compile_commands.json）</span></span><br><span class="line">cmake -S . -B build -G <span class="string">&quot;Unix Makefiles&quot;</span> \</span><br><span class="line">      -DCMAKE_BUILD_TYPE=Debug \</span><br><span class="line">      -DCMAKE_EXPORT_COMPILE_COMMANDS=TRUE</span><br><span class="line"></span><br><span class="line"><span class="comment"># 构建（-j4 并行）</span></span><br><span class="line">cmake --build build -j4</span><br><span class="line"></span><br><span class="line"><span class="comment"># 只编主程序，不编插件</span></span><br><span class="line">cmake --build build --target mcp_server -j4</span><br><span class="line"></span><br><span class="line"><span class="comment"># 只编一个插件</span></span><br><span class="line">cmake --build build --target <span class="built_in">sleep</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 看真实编译命令（排查编译选项时最有用）</span></span><br><span class="line">cmake --build build -- VERBOSE=1</span><br><span class="line"></span><br><span class="line"><span class="comment"># 清掉产物、保留配置</span></span><br><span class="line">cmake --build build --target clean</span><br><span class="line"></span><br><span class="line"><span class="comment"># 完全重来</span></span><br><span class="line"><span class="built_in">rm</span> -rf build</span><br></pre></td></tr></table></figure>
+
+<p>几个参数说明：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>-DCMAKE_BUILD_TYPE=Debug</code></td>
+<td>加 <code>-g</code>、关优化。为空则是”无优化无调试信息”</td>
+</tr>
+<tr>
+<td><code>-DCMAKE_EXPORT_COMPILE_COMMANDS=TRUE</code></td>
+<td>生成 <code>build/compile_commands.json</code>，VS Code&#x2F;clangd 靠它做跳转</td>
+</tr>
+<tr>
+<td><code>-DCMAKE_C_COMPILER</code> &#x2F; <code>-DCMAKE_CXX_COMPILER</code></td>
+<td>显式指定工具链（VS Code CMake Tools 会自动传）</td>
+</tr>
+<tr>
+<td><code>--target</code></td>
+<td>只构建某个目标，跳过其他</td>
+</tr>
+</tbody></table>
+<p><strong><code>CMAKE_BUILD_TYPE</code> 对单配置生成器（Makefiles&#x2F;Ninja）有效</strong>，对多配置生成器（Visual Studio、Xcode）无效——后者在构建时用 <code>--config Release</code> 指定。</p>
+<hr>
+<h2 id="五、已知问题"><a href="#五、已知问题" class="headerlink" title="五、已知问题"></a>五、已知问题</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>位置</th>
+<th>问题</th>
+<th>影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td>39 行</td>
+<td><code>libs_tier_01/alpaca-0.2.1/include</code> 目录不存在</td>
+<td>无害，但会误导”项目依赖 alpaca”</td>
+</tr>
+<tr>
+<td>②</td>
+<td>插件 CMake</td>
+<td><code>SLEEP_EXPORTS</code> &#x2F; <code>WEATHER_EXPORTS</code> 等宏定义了从未使用</td>
+<td>无用代码</td>
+</tr>
+<tr>
+<td>③</td>
+<td>插件 CMake</td>
+<td>每个子目录重复 <code>find_package(Threads REQUIRED)</code></td>
+<td>冗余（幂等，不影响结果）</td>
+</tr>
+<tr>
+<td>④</td>
+<td>1 行 vs 插件 1 行</td>
+<td>根 3.20，插件 3.10</td>
+<td>版本策略不一致，低版本行为可能不同</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>全文</td>
+<td>没有 <code>install()</code> 规则</td>
+<td><code>make install</code> 什么也不做，只能手动拷 build&#x2F;</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td>全文</td>
+<td>没有 <code>enable_testing()</code> &#x2F; <code>add_test()</code></td>
+<td>无法 <code>ctest</code>，测试全靠 <code>test/*.py</code> 手工跑</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td>59 行</td>
+<td><code>CMAKE_COMPILER_IS_GNUCC</code> 判断的是 C 编译器</td>
+<td>纯 C++ 项目里语义不准</td>
+</tr>
+<tr>
+<td>⑧</td>
+<td>4-5 行</td>
+<td>没关 <code>CMAKE_CXX_EXTENSIONS</code></td>
+<td>实际用的是 <code>-std=gnu++20</code> 而非 <code>-std=c++20</code></td>
+</tr>
+</tbody></table>
+<p>⑤ 和 ⑥ 是最值得补的两项：前者让部署有标准路径，后者让”跑一遍测试”变成一条命令而不是翻文档。</p>
+<hr>
+<h2 id="六、索引"><a href="#六、索引" class="headerlink" title="六、索引"></a>六、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>CMakeLists.txt:1</code></td>
+<td><code>cmake_minimum_required(VERSION 3.20)</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:2</code></td>
+<td><code>project(mcp_server)</code> → 决定 <code>build/mcp_server</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:4-5</code></td>
+<td>C++20（REQUIRED）</td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:7-11</code></td>
+<td>版本三件套 + <code>PROJECT_VERSION</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:13-16</code></td>
+<td><code>configure_file</code> → <code>build/version.h</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:18</code></td>
+<td><code>find_package(Threads REQUIRED)</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:20-28</code></td>
+<td><code>SOURCES</code> 显式清单（6 个 cpp）</td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:30</code></td>
+<td><code>add_executable</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:32-41</code></td>
+<td>8 条 include 路径（含 alpaca 那条不存在的）</td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:43</code></td>
+<td>链接 <code>Threads::Threads</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:46-48</code></td>
+<td>Windows 链接 <code>ws2_32</code></td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:59-65</code></td>
+<td>静态链接 libgcc&#x2F;libstdc++</td>
+</tr>
+<tr>
+<td><code>CMakeLists.txt:67-75</code></td>
+<td>插件子目录 <code>foreach + EXISTS</code></td>
+</tr>
+<tr>
+<td><code>plugins/sleep/CMakeLists.txt:16-18</code></td>
+<td><code>add_library(sleep SHARED ...)</code></td>
+</tr>
+<tr>
+<td><code>plugins/sleep/CMakeLists.txt:22</code></td>
+<td>PIC</td>
+</tr>
+<tr>
+<td><code>plugins/sleep/CMakeLists.txt:33</code></td>
+<td><code>SLEEP_EXPORTS</code>（未使用）</td>
+</tr>
+<tr>
+<td><code>plugins/sleep/CMakeLists.txt:34</code></td>
+<td>插件自己的 include 路径</td>
+</tr>
+<tr>
+<td><code>version.h.in:1-6</code></td>
+<td>版本宏模板</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>这份 CMakeLists 的三句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">一个可执行目标 —— 6 个 cpp + 8 条 include 路径 + pthread</span><br><span class="line">一份生成文件   —— version.h 由 configure_file 从模板产出</span><br><span class="line">一族共享库     —— 5 个 SHARED 目标，落在 build/plugins/&lt;名&gt;/ 下</span><br></pre></td></tr></table></figure>
+
+<p>它做得对的地方是<strong>显式</strong>（源码清单、include 路径、插件列表都写死，不猜）；做得不够的地方是<strong>缺出口</strong>（没有 install、没有 test、<code>PROJECT_VERSION</code> 双轨）。</p>
+<p>配置期的动作一旦成功，构建期就只是”照着 Makefile 挨个调 gcc”。所以排查构建问题时，先看配置输出，而不是看编译错误。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/mcp-server/cmake/">http://example.com/mcp-server/cmake/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a><a class="post-meta__tags" href="/tags/MCP/">MCP</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/mcp-server/main/" title="main 函数与整个项目串联"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">main 函数与整个项目串联</div></div><div class="info-2"><div class="info-item-1">src/main.cpp 一共 357 行，但去掉 include、两个全局对象和六个回调 lambda 之后，真正的”骨架”只有八段，源码里用一排 ==== 注释把它们切开了。理解 main 的最好方式：它不做协议、不解析 JSON-RPC、不拼响应，只负责把四个零件按正确顺序装到一起，然后把控制权交给 server-&gt;Connect()。123456789101112131415      ┌──────────────────────────────────────────┐      │              main.cpp（装配线）           │      │  选传输 → 建日志 → 装插件 → 挂回调 → 阻塞 │      └───┬──────────────┬──────────────┬────────┘          │              │              │┌─────────▼───┐  ┌───────▼──────┐  ┌────▼─────────┐│  Transport  │  │    Serv...</div></div></div></a><a class="pagination-related" href="/mcp-server/base64/" title="MCPBuilder 中的 Base64 详解"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">MCPBuilder 中的 Base64 详解</div></div><div class="info-2"><div class="info-item-1">MCPBuilder::ImageContent &#x2F; AudioContent 做的事可以压成一句话：把一串二进制字节，变成能塞进 JSON 的可打印文本。 12345678static json ImageContent(const std::vector&lt;uint8_t&gt;&amp; data, const std::string&amp; mimeType) &#123;    auto b64 = base64::encode_into&lt;std::string&gt;(data.begin(), data.end());    return json::object(&#123;        &#123;&quot;type&quot;,     &quot;image&quot;&#125;,        &#123;&quot;mimeType&quot;, mimeType&#125;,        &#123;&quot;data&quot;,     b64&#125;    &#125;);&#125;  五行代码，背后是三个问...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/mcp-server/sse/" title="SSE 传输：一条长连接顶住两个方向"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">SSE 传输：一条长连接顶住两个方向</div></div><div class="info-2"><div class="info-item-1">src/transport/SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()/Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST /message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET /sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑...</div></div></div></a><a class="pagination-related" href="/mcp-server/base64/" title="MCPBuilder 中的 Base64 详解"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">MCPBuilder 中的 Base64 详解</div></div><div class="info-2"><div class="info-item-1">MCPBuilder::ImageContent &#x2F; AudioContent 做的事可以压成一句话：把一串二进制字节，变成能塞进 JSON 的可打印文本。 12345678static json ImageContent(const std::vector&lt;uint8_t&gt;&amp; data, const std::string&amp; mimeType) &#123;    auto b64 = base64::encode_into&lt;std::string&gt;(data.begin(), data.end());    return json::object(&#123;        &#123;&quot;type&quot;,     &quot;image&quot;&#125;,        &#123;&quot;mimeType&quot;, mimeType&#125;,        &#123;&quot;data&quot;,     b64&#125;    &#125;);&#125;  五行代码，背后是三个问...</div></div></div></a><a class="pagination-related" href="/mcp-server/stdio/" title="Stdio 传输：最瘦的一层"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">Stdio 传输：最瘦的一层</div></div><div class="info-2"><div class="info-item-1">src/transport/StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t 就是它），也是唯一不碰 socket 的一个；② 它的”生命周期”是假的——Start/Stop/IsRunning 都不改写任何成员，因为管道的生死由操作系统和父进程决定；③ 它没有任何锁，所有并发安全都靠上层 Server 的 output_mutex_ 兜着，而这个兜法有个洞（第五节讲）。1234567891011121314151617181920          ┌──────────────────────────────────────────┐          │              main.cpp（装配线）           │          │  ...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugins-loader/" title="PluginsLoader 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginsLoader 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginsLoader 的职责可以压成一句话：把磁盘上的 .so 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。 理解它要抓住三件事： 123① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交  前两件事决定”插件怎么活起来”，第三件事决定”热插拔为什么不会把请求线程搞崩”。  一、它在整个项目里的位置12345678910111213141516171819                  main.cpp                     │     ┌───────────────┼────────────────┐     │               │                │LoadPlugins     StartWatching    GetPluginsSnapshot     │               │             ...</div></div></div></a><a class="pagination-related" href="/mcp-server/main/" title="main 函数与整个项目串联"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">main 函数与整个项目串联</div></div><div class="info-2"><div class="info-item-1">src/main.cpp 一共 357 行，但去掉 include、两个全局对象和六个回调 lambda 之后，真正的”骨架”只有八段，源码里用一排 ==== 注释把它们切开了。理解 main 的最好方式：它不做协议、不解析 JSON-RPC、不拼响应，只负责把四个零件按正确顺序装到一起，然后把控制权交给 server-&gt;Connect()。123456789101112131415      ┌──────────────────────────────────────────┐      │              main.cpp（装配线）           │      │  选传输 → 建日志 → 装插件 → 挂回调 → 阻塞 │      └───┬──────────────┬──────────────┬────────┘          │              │              │┌─────────▼───┐  ┌───────▼──────┐  ┌────▼─────────┐│  Transport  │  │    Serv...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugin-api/" title="PluginAPI 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginAPI 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin / DestroyPlugin，宿主只从这两个符号进来  这份头文件既是”插件怎么自我介绍”，也是”宿主能问插件什么”。它不包含任何实现，也不引用项目的其他头文件——这一点很关键，见第二节。  一、它在整个项目里的位置123456789101112131415161718192021main.cpp   │ 六个 OverrideCallback   ▼Server ──► functionMap ──► 回调 ──► PluginsLoader::GetPluginsSnapshot()                                         │                            ...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E6%95%B4%E4%BD%93%E7%BB%93%E6%9E%84"><span class="toc-number">1.</span> <span class="toc-text">一、整体结构</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E9%80%90%E6%AE%B5%E6%8B%86%E8%A7%A3"><span class="toc-number">2.</span> <span class="toc-text">二、逐段拆解</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#2-1-%E9%A1%B9%E7%9B%AE%E5%A3%B0%E6%98%8E%EF%BC%881-2%EF%BC%89"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 项目声明（1-2）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-2-%E8%AF%AD%E8%A8%80%E6%A0%87%E5%87%86%EF%BC%884-5%EF%BC%89"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 语言标准（4-5）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-3-%E7%89%88%E6%9C%AC%E5%8F%B7%EF%BC%887-11%EF%BC%89"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 版本号（7-11）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-4-configure-file%EF%BC%8813-16%EF%BC%89"><span class="toc-number">2.4.</span> <span class="toc-text">2.4 configure_file（13-16）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-5-%E6%9F%A5%E4%BE%9D%E8%B5%96%EF%BC%8818%EF%BC%89"><span class="toc-number">2.5.</span> <span class="toc-text">2.5 查依赖（18）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-6-%E6%BA%90%E7%A0%81%E6%B8%85%E5%8D%95%EF%BC%8820-28%EF%BC%89"><span class="toc-number">2.6.</span> <span class="toc-text">2.6 源码清单（20-28）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-7-%E7%9B%AE%E6%A0%87%E4%B8%8E%E5%A4%B4%E6%96%87%E4%BB%B6%E8%B7%AF%E5%BE%84%EF%BC%8830-41%EF%BC%89"><span class="toc-number">2.7.</span> <span class="toc-text">2.7 目标与头文件路径（30-41）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-8-%E5%B9%B3%E5%8F%B0%E5%B7%AE%E5%BC%82%E4%B8%8E%E9%93%BE%E6%8E%A5%E9%80%89%E9%A1%B9%EF%BC%8843-65%EF%BC%89"><span class="toc-number">2.8.</span> <span class="toc-text">2.8 平台差异与链接选项（43-65）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-9-%E6%8F%92%E4%BB%B6%E5%AD%90%E7%9B%AE%E5%BD%95%EF%BC%8867-75%EF%BC%89"><span class="toc-number">2.9.</span> <span class="toc-text">2.9 插件子目录（67-75）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%8F%92%E4%BB%B6%E4%BE%A7%E7%9A%84-CMakeLists%EF%BC%8834-%E8%A1%8C%EF%BC%8C%E4%BA%94%E4%BB%BD%E5%87%A0%E4%B9%8E%E7%9B%B8%E5%90%8C%EF%BC%89"><span class="toc-number">3.</span> <span class="toc-text">三、插件侧的 CMakeLists（34 行，五份几乎相同）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88-p-%E7%9B%B4%E6%8E%A5%E6%8C%87%E5%90%91-build-plugins-%E5%B0%B1%E8%83%BD%E6%89%AB%E5%88%B0"><span class="toc-number">3.1.</span> <span class="toc-text">为什么 -p 直接指向 build&#x2F;plugins 就能扫到</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E5%B8%B8%E7%94%A8%E5%91%BD%E4%BB%A4"><span class="toc-number">4.</span> <span class="toc-text">四、常用命令</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98"><span class="toc-number">5.</span> <span class="toc-text">五、已知问题</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">6.</span> <span class="toc-text">六、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">7.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

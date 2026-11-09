@@ -1,0 +1,537 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>PluginsLoader 技术文档 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="PluginsLoader 的职责可以压成一句话：把磁盘上的 .so 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。 理解它要抓住三件事： 123① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交">
+<meta property="og:type" content="article">
+<meta property="og:title" content="PluginsLoader 技术文档">
+<meta property="og:url" content="http://example.com/mcp-server/plugins-loader/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="PluginsLoader 的职责可以压成一句话：把磁盘上的 .so 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。 理解它要抓住三件事： 123① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.947Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="源码分析">
+<meta property="article:tag" content="MCP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "PluginsLoader 技术文档",
+  "url": "http://example.com/mcp-server/plugins-loader/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:00:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.947Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/mcp-server/plugins-loader/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'PluginsLoader 技术文档',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">PluginsLoader 技术文档</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">PluginsLoader 技术文档</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:00:00.000Z" title="Created 2026-11-09 09:00:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.947Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/MCP-Server/">MCP Server</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>PluginsLoader</code> 的职责可以压成一句话：<strong>把磁盘上的 <code>.so</code> 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。</strong></p>
+<p>理解它要抓住三件事：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）</span><br><span class="line">② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部</span><br><span class="line">③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交</span><br></pre></td></tr></table></figure>
+
+<p>前两件事决定”插件怎么活起来”，第三件事决定”热插拔为什么不会把请求线程搞崩”。</p>
+<hr>
+<h2 id="一、它在整个项目里的位置"><a href="#一、它在整个项目里的位置" class="headerlink" title="一、它在整个项目里的位置"></a>一、它在整个项目里的位置</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line">                  main.cpp</span><br><span class="line">                     │</span><br><span class="line">     ┌───────────────┼────────────────┐</span><br><span class="line">     │               │                │</span><br><span class="line">LoadPlugins     StartWatching    GetPluginsSnapshot</span><br><span class="line">     │               │                │</span><br><span class="line">     ▼               ▼                ▼</span><br><span class="line">┌──────────────────────────────────────────┐</span><br><span class="line">│             PluginsLoader                │</span><br><span class="line">│  m_plugins ──┬── PluginEntry ── instance │</span><br><span class="line">│              │        │           │      │</span><br><span class="line">│              │        │      dlopen(.so) │</span><br><span class="line">│              │        │           │      │</span><br><span class="line">│              │        └── stagingpath    │</span><br><span class="line">│              └── m_failedPlugins         │</span><br><span class="line">└──────────────────────────────────────────┘</span><br><span class="line">                     │</span><br><span class="line">                     ▼</span><br><span class="line">           build/plugins/*/*.so</span><br></pre></td></tr></table></figure>
+
+<p>调用方只有两个：</p>
+<table>
+<thead>
+<tr>
+<th>调用方</th>
+<th>用什么</th>
+<th>何时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>main.cpp</code></td>
+<td><code>SetOnPluginLoaded</code> &#x2F; <code>SetOnPluginsChanged</code> &#x2F; <code>LoadPlugins</code> &#x2F; <code>StartWatching</code></td>
+<td>启动阶段</td>
+</tr>
+<tr>
+<td><code>Server</code> 的六个回调（由 main 注册）</td>
+<td><code>GetPluginsSnapshot</code></td>
+<td>每个 MCP 请求</td>
+</tr>
+</tbody></table>
+<p>**<code>Server</code> 从不直接接触 <code>PluginsLoader</code>**。它只在 main 注册的 lambda 里间接拿到快照。这个边界很重要——把”插件怎么加载”和”请求怎么路由”彻底分开了。</p>
+<hr>
+<h2 id="二、三份账"><a href="#二、三份账" class="headerlink" title="二、三份账"></a>二、三份账</h2><h3 id="2-1-PluginEntry：一个插件的全部身家"><a href="#2-1-PluginEntry：一个插件的全部身家" class="headerlink" title="2.1 PluginEntry：一个插件的全部身家"></a>2.1 <code>PluginEntry</code>：一个插件的全部身家</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">struct</span> <span class="title class_">PluginEntry</span> &#123;</span><br><span class="line">    std::string path;                    <span class="comment">// 磁盘上的原始路径（用户放的）</span></span><br><span class="line">    std::string stagingpath;             <span class="comment">// 副本路径（真正 dlopen 的）</span></span><br><span class="line">    PluginHandle handle;                 <span class="comment">// dlopen 的句柄</span></span><br><span class="line">    PluginAPI* instance;                 <span class="comment">// 插件对象</span></span><br><span class="line"></span><br><span class="line">    std::filesystem::file_time_type lastModified;   <span class="comment">// 加载时的 mtime</span></span><br><span class="line">    std::<span class="type">uintmax_t</span> fileSize = <span class="number">0</span>;                    <span class="comment">// 加载时的 size</span></span><br><span class="line"></span><br><span class="line">    PluginAPI* (*createFunc)() = <span class="literal">nullptr</span>;           <span class="comment">// dlsym(&quot;CreatePlugin&quot;)</span></span><br><span class="line">    <span class="built_in">void</span> (*destroyFunc)(PluginAPI*) = <span class="literal">nullptr</span>;      <span class="comment">// dlsym(&quot;DestroyPlugin&quot;)</span></span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p><code>path</code> 和 <code>stagingpath</code> 是<strong>两个不同的文件</strong>，这是本模块最容易被忽略的设计（见第三节）。</p>
+<p><code>lastModified</code> &#x2F; <code>fileSize</code> 不是随便记的，它们是<strong>判断”文件变没变”的唯一依据</strong>。每次扫描都拿磁盘上的这两个值和这里比对，不一致才重载。</p>
+<p><code>createFunc</code> &#x2F; <code>destroyFunc</code> 是从动态库里 <code>dlsym</code> 出来的函数指针，因为插件是 C 接口，宿主不能直接链接到它。</p>
+<h3 id="2-2-m-plugins：当前活着的插件"><a href="#2-2-m-plugins：当前活着的插件" class="headerlink" title="2.2 m_plugins：当前活着的插件"></a>2.2 <code>m_plugins</code>：当前活着的插件</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">std::vector&lt;std::shared_ptr&lt;PluginEntry&gt;&gt; m_plugins;</span><br><span class="line"><span class="keyword">mutable</span> std::shared_mutex m_pluginsMutex;</span><br></pre></td></tr></table></figure>
+
+<p>为什么元素是 <code>shared_ptr</code> 而不是 <code>PluginEntry</code>：<strong>请求线程拿走快照之后，热插拔线程可能把这一项从 <code>m_plugins</code> 里删掉</strong>。如果元素是值类型，删掉那一刻请求线程手里的引用就悬空了。用 <code>shared_ptr</code>，删列表只减少一次引用计数，真正析构要等最后一个使用者放手。</p>
+<h3 id="2-3-m-failedPlugins：失败缓存"><a href="#2-3-m-failedPlugins：失败缓存" class="headerlink" title="2.3 m_failedPlugins：失败缓存"></a>2.3 <code>m_failedPlugins</code>：失败缓存</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">struct</span> <span class="title class_">FileFingerprint</span> &#123;</span><br><span class="line">    std::filesystem::file_time_type mtime;</span><br><span class="line">    std::<span class="type">uintmax_t</span> size;</span><br><span class="line">&#125;;</span><br><span class="line">std::map&lt;std::string, FileFingerprint&gt; m_failedPlugins;</span><br></pre></td></tr></table></figure>
+
+<p>记录”这个文件在这个状态下加载失败了”。下次扫描如果 mtime&#x2F;size 都没变，直接跳过，不再重试。</p>
+<p><strong>为什么要这个</strong>：插件目录里有个坏掉的 <code>.so</code> 时，5 秒一次的扫描会一直重试、一直打日志、一直失败。有失败缓存就变成”只试一次，等文件变了再试”。</p>
+<h3 id="2-4-staging-目录：副本区"><a href="#2-4-staging-目录：副本区" class="headerlink" title="2.4 .staging 目录：副本区"></a>2.4 <code>.staging</code> 目录：副本区</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">build/plugins/</span><br><span class="line">├── weather/libweather.so          ← 你放的原件</span><br><span class="line">├── sleep/libsleep.so</span><br><span class="line">└── .staging/</span><br><span class="line">    ├── libweather_173015311361793.so   ← 加载时复制出来的副本</span><br><span class="line">    └── libsleep_173015311361800.so</span><br></pre></td></tr></table></figure>
+
+<p>三个账本对应用户看到的三种现象：</p>
+<table>
+<thead>
+<tr>
+<th>账</th>
+<th>出问题时你看到什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>m_plugins</code></td>
+<td><code>tools/list</code> 里有&#x2F;没有某个工具</td>
+</tr>
+<tr>
+<td><code>m_failedPlugins</code></td>
+<td>日志里”只报一次错，之后不再刷屏”</td>
+</tr>
+<tr>
+<td><code>.staging</code></td>
+<td>磁盘上越来越多的无名副本</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="三、为什么必须先复制一份"><a href="#三、为什么必须先复制一份" class="headerlink" title="三、为什么必须先复制一份"></a>三、为什么必须先复制一份</h2><p><code>dlopen()</code> 打开的动态库在 Linux 上是<strong>映射进进程地址空间</strong>的，文件本身不能被覆盖写（会得到 <code>ETXTBSY</code>，或者更糟：写进去了但映射的还是旧 inode）。</p>
+<p>而”热替换”的动作本质是：<strong>用户用新版本的 <code>.so</code> 覆盖旧文件</strong>。如果宿主直接 <code>dlopen</code> 原件，覆盖的那一刻就撞上这个限制。</p>
+<p>所以流程是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">用户覆盖 plugins/weather/libweather.so</span><br><span class="line">        │</span><br><span class="line">        ├─ 扫描线程发现 mtime 变了</span><br><span class="line">        │</span><br><span class="line">        ├─ CopyToStaging：复制成 .staging/libweather_&lt;纳秒时间戳&gt;.so</span><br><span class="line">        │       └─ 副本是独立 inode，随你覆盖原件</span><br><span class="line">        │</span><br><span class="line">        ├─ dlopen(副本) → 新版本进内存</span><br><span class="line">        │</span><br><span class="line">        └─ 旧 entry 的析构里删除它自己的旧副本</span><br></pre></td></tr></table></figure>
+
+<p>副本名带纳秒时间戳（<code>CopyToStaging</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">auto</span> ns = std::chrono::<span class="built_in">duration_cast</span>&lt;std::chrono::nanoseconds&gt;(</span><br><span class="line">              std::chrono::steady_clock::<span class="built_in">now</span>().<span class="built_in">time_since_epoch</span>()).<span class="built_in">count</span>();</span><br><span class="line">stagingName &lt;&lt; stem &lt;&lt; <span class="string">&quot;_&quot;</span> &lt;&lt; ns &lt;&lt; extension;</span><br></pre></td></tr></table></figure>
+
+<p>这样同一秒内连续替换两次也不会互相覆盖。</p>
+<p><strong>代价</strong>：每次加载都多一份磁盘拷贝，而且如果进程被 <code>kill -9</code>，那些副本不会被清理（析构函数没机会跑）。实测一次强杀留下 5 个副本，反复强杀会累积到几十个。</p>
+<hr>
+<h2 id="四、启动期：三步"><a href="#四、启动期：三步" class="headerlink" title="四、启动期：三步"></a>四、启动期：三步</h2><p><code>main.cpp</code> 里是这三行：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">loader-&gt;<span class="built_in">SetOnPluginLoaded</span>(...);          <span class="comment">// ① 先装钩子</span></span><br><span class="line">loader-&gt;<span class="built_in">SetOnPluginsChanged</span>(...);        <span class="comment">// ②</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (loader-&gt;<span class="built_in">LoadPlugins</span>(plugins_directory)) &#123; ... &#125;   <span class="comment">// ③ 全量加载</span></span><br><span class="line">loader-&gt;<span class="built_in">StartWatching</span>(plugins_directory, std::chrono::<span class="built_in">seconds</span>(<span class="number">5</span>));  <span class="comment">// ④ 开监控</span></span><br></pre></td></tr></table></figure>
+
+<p>顺序不能变：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">先设钩子，再加载</span><br><span class="line">   └─ 否则第一批插件加载成功时没人给它们挂 NotificationSystem</span><br><span class="line">先全量加载，再开监控</span><br><span class="line">   └─ 否则监控线程会和首轮加载抢同一批文件</span><br></pre></td></tr></table></figure>
+
+<h3 id="4-1-EnsureStagingDir"><a href="#4-1-EnsureStagingDir" class="headerlink" title="4.1 EnsureStagingDir"></a>4.1 <code>EnsureStagingDir</code></h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">PluginsLoader::EnsureStagingDir</span><span class="params">(<span class="type">const</span> std::string&amp; pluginDirectory)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (!m_stagingDir.<span class="built_in">empty</span>()) <span class="keyword">return</span>;          <span class="comment">// 只算一次</span></span><br><span class="line">    <span class="keyword">auto</span> stagingPath = std::filesystem::<span class="built_in">path</span>(pluginDirectory) / <span class="string">&quot;.staging&quot;</span>;</span><br><span class="line">    m_stagingDir = stagingPath.<span class="built_in">string</span>();</span><br><span class="line">    std::filesystem::<span class="built_in">create_directories</span>(m_stagingDir, ec);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>注意 <code>if (!m_stagingDir.empty()) return;</code>——<strong>暂存目录只在第一次确定</strong>。所以：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">-p ./plugins         →  m_stagingDir = &quot;./plugins/.staging&quot;</span><br><span class="line">-p /abs/path/plugins →  m_stagingDir = &quot;/abs/path/plugins/.staging&quot;</span><br></pre></td></tr></table></figure>
+
+<p>后一次调用不会改它。这意味着 <code>LoadPlugins</code> 和 <code>StartWatching</code> 传不同目录时，暂存区仍然跟着第一次那个走。</p>
+<h3 id="4-2-LoadPlugins：首轮全量"><a href="#4-2-LoadPlugins：首轮全量" class="headerlink" title="4.2 LoadPlugins：首轮全量"></a>4.2 <code>LoadPlugins</code>：首轮全量</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">bool</span> <span class="title">PluginsLoader::LoadPlugins</span><span class="params">(<span class="type">const</span> std::string&amp; directory)</span> </span>&#123;</span><br><span class="line">    <span class="built_in">EnsureStagingDir</span>(directory);</span><br><span class="line">    std::vector&lt;std::shared_ptr&lt;PluginEntry&gt;&gt; newEntries;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">for</span> (<span class="type">const</span> <span class="keyword">auto</span>&amp; fsEntry : std::filesystem::<span class="built_in">recursive_directory_iterator</span>(directory)) &#123;</span><br><span class="line">        <span class="keyword">if</span> (fsEntry.<span class="built_in">is_regular_file</span>() &amp;&amp; <span class="built_in">IsPluginFile</span>(fsEntry.<span class="built_in">path</span>().<span class="built_in">extension</span>().<span class="built_in">string</span>())) &#123;</span><br><span class="line">            <span class="keyword">if</span> (<span class="built_in">IsStagingPath</span>(fsEntry.<span class="built_in">path</span>())) <span class="keyword">continue</span>;      <span class="comment">// ← 跳过自己的副本</span></span><br><span class="line">            LoadResult result;</span><br><span class="line">            <span class="keyword">auto</span> entry = <span class="built_in">CreatePluginInstance</span>(fsEntry.<span class="built_in">path</span>().<span class="built_in">string</span>(), result);</span><br><span class="line">            <span class="keyword">if</span> (entry) &#123;</span><br><span class="line">                newEntries.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(entry));</span><br><span class="line">            &#125; <span class="keyword">else</span> <span class="keyword">if</span> (result == LoadResult::kLoadFailed) &#123;</span><br><span class="line">                m_failedPlugins[...] = &#123;mtime, size&#125;;</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    &#123; <span class="function">std::unique_lock <span class="title">lock</span><span class="params">(m_pluginsMutex)</span></span>;</span><br><span class="line">      <span class="keyword">for</span> (<span class="keyword">auto</span>&amp; e : newEntries) m_plugins.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(e)); &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>三个要点：</p>
+<p>**① 用 <code>recursive_directory_iterator</code>**，所以插件可以放在子目录里：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">build/plugins/weather/libweather.so    ← 扫得到</span><br><span class="line">build/plugins/sleep/libsleep.so        ← 扫得到</span><br></pre></td></tr></table></figure>
+
+<p>这也是为什么 <code>-p build/plugins</code> 直接可用，不需要把 <code>.so</code> 全都摊平到一层。</p>
+<p><strong>② 锁只加在最后一段</strong>。所有 <code>dlopen</code>、<code>Initialize</code> 都在锁外完成——初始化可能很慢（插件可能连数据库、读配置），不能占着锁。</p>
+<p>**③ 失败的记进 <code>m_failedPlugins</code>**，成功的才进 <code>m_plugins</code>。中间态不会泄漏给请求线程。</p>
+<h3 id="4-3-StartWatching-WatchLoop"><a href="#4-3-StartWatching-WatchLoop" class="headerlink" title="4.3 StartWatching &#x2F; WatchLoop"></a>4.3 <code>StartWatching</code> &#x2F; <code>WatchLoop</code></h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">PluginsLoader::StartWatching</span><span class="params">(<span class="type">const</span> std::string&amp; directory, std::chrono::milliseconds interval)</span> </span>&#123;</span><br><span class="line">    <span class="built_in">EnsureStagingDir</span>(directory);</span><br><span class="line">    <span class="keyword">if</span> (m_watching.<span class="built_in">exchange</span>(<span class="literal">true</span>)) <span class="keyword">return</span>;        <span class="comment">// ← 只允许一个监控线程</span></span><br><span class="line">    m_watchThread = std::<span class="built_in">thread</span>(&amp;PluginsLoader::WatchLoop, <span class="keyword">this</span>, directory, interval);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>m_watching.exchange(true)</code> 是个精巧的重入保护：重复调用 <code>StartWatching</code> 直接返回，不会起第二个线程。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">PluginsLoader::WatchLoop</span><span class="params">(std::string directory, std::chrono::milliseconds interval)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">auto</span> period = std::chrono::<span class="built_in">duration_cast</span>&lt;std::chrono::seconds&gt;(interval);</span><br><span class="line">    <span class="type">int</span> secs = period.<span class="built_in">count</span>() &gt; <span class="number">0</span> ? <span class="built_in">static_cast</span>&lt;<span class="type">int</span>&gt;(period.<span class="built_in">count</span>()) : <span class="number">1</span>;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> (m_watching) &#123;</span><br><span class="line">        <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; secs &amp;&amp; m_watching; ++i) &#123;</span><br><span class="line">            std::this_thread::<span class="built_in">sleep_for</span>(std::chrono::<span class="built_in">seconds</span>(<span class="number">1</span>));</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">if</span> (!m_watching) <span class="keyword">break</span>;</span><br><span class="line">        <span class="built_in">ScanForChanges</span>(directory);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>睡眠被拆成一秒一次</strong>，而不是 <code>sleep_for(5s)</code> 一把睡完。这样 <code>StopWatching()</code> 把 <code>m_watching</code> 置 false 之后，最多 1 秒就能醒来退出，而不是傻等 5 秒。退出时的 <code>join()</code> 也就不会卡。</p>
+<p><code>StopWatching</code> 本身很直接：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">m_watching = <span class="literal">false</span>;</span><br><span class="line"><span class="keyword">if</span> (m_watchThread.<span class="built_in">joinable</span>()) m_watchThread.<span class="built_in">join</span>();</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="五、CreatePluginInstance：一条流水线，七道工序"><a href="#五、CreatePluginInstance：一条流水线，七道工序" class="headerlink" title="五、CreatePluginInstance：一条流水线，七道工序"></a>五、<code>CreatePluginInstance</code>：一条流水线，七道工序</h2><p>这是整个模块最密的函数（110 行）。它的返回值是三种结果之一，光看返回值不够，必须看 <code>result</code> 出参。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">① 记录复制前的 mtime/size            preSnapshot</span><br><span class="line">② 复制到 .staging                    CopyToStaging</span><br><span class="line">③ 复查 mtime/size（复制期间变了吗）   变了 → 删副本、返回 kSourceChangedDuringCopy</span><br><span class="line">④ dlopen / LoadLibrary + dlsym       失败 → kLoadFailed</span><br><span class="line">⑤ CreatePlugin()                     返回 nullptr → kLoadFailed</span><br><span class="line">⑥ Initialize()                       返回 false → kLoadFailed</span><br><span class="line">⑦ 触发 OnPluginLoaded 回调            抛异常 → kLoadFailed</span><br><span class="line">                                     全通过 → kSuccess</span><br></pre></td></tr></table></figure>
+
+<h3 id="5-1-第③步：为什么要复查"><a href="#5-1-第③步：为什么要复查" class="headerlink" title="5.1 第③步：为什么要复查"></a>5.1 第③步：为什么要复查</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">preSnapshotMTime = <span class="built_in">last_write_time</span>(path);</span><br><span class="line">preSnapshotSize  = <span class="built_in">file_size</span>(path);</span><br><span class="line"></span><br><span class="line">stagingPath = <span class="built_in">CopyToStaging</span>(path);</span><br><span class="line"><span class="keyword">if</span> (stagingPath.<span class="built_in">empty</span>()) <span class="keyword">return</span> <span class="literal">nullptr</span>;</span><br><span class="line"></span><br><span class="line">postMtime = <span class="built_in">last_write_time</span>(path);</span><br><span class="line">postSize  = <span class="built_in">file_size</span>(path);</span><br><span class="line"><span class="keyword">if</span> (postMtime != preSnapshotMTime || postSize != preSnapshotSize) &#123;</span><br><span class="line">    <span class="comment">// 复制过程中文件被覆盖了 —— 副本可能是半新半旧的</span></span><br><span class="line">    std::filesystem::<span class="built_in">remove</span>(stagingPath, ec);</span><br><span class="line">    result = LoadResult::kSourceChangedDuringCopy;</span><br><span class="line">    <span class="keyword">return</span> <span class="literal">nullptr</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>场景：你 <code>cp</code> 一个新 <code>.so</code> 盖上去，复制到一半时扫描线程正好开始复制。结果副本是”前半旧后半新”的文件，<code>dlopen</code> 它会段错误或者行为诡异。</p>
+<p><code>kSourceChangedDuringCopy</code> 的语义是：<strong>这不是一个坏插件，只是时机不巧，下一轮重试</strong>。所以它<strong>不</strong>记进 <code>m_failedPlugins</code>——否则一个正常插件会因为这个巧合被永久拉黑。</p>
+<h3 id="5-2-四种失败原因，三种处理"><a href="#5-2-四种失败原因，三种处理" class="headerlink" title="5.2 四种失败原因，三种处理"></a>5.2 四种失败原因，三种处理</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">enum class</span> <span class="title class_">LoadResult</span> &#123;</span><br><span class="line">    kSuccess,                 <span class="comment">// 成功</span></span><br><span class="line">    kLoadFailed,              <span class="comment">// 真失败 → 记进 m_failedPlugins，等文件变化再试</span></span><br><span class="line">    kSourceChangedDuringCopy  <span class="comment">// 时机问题 → 不记缓存，下一轮自动重试</span></span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>失败点</th>
+<th>result</th>
+<th>是否记入 <code>m_failedPlugins</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>读不到元数据</td>
+<td><code>kLoadFailed</code></td>
+<td>是（在 <code>LoadPlugins</code> 里）</td>
+</tr>
+<tr>
+<td>复制失败</td>
+<td><code>kLoadFailed</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td>复制期间源文件变了</td>
+<td><code>kSourceChangedDuringCopy</code></td>
+<td><strong>否</strong></td>
+</tr>
+<tr>
+<td><code>dlopen</code> &#x2F; <code>dlsym</code> 失败</td>
+<td><code>kLoadFailed</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td><code>CreatePlugin()</code> 返回空</td>
+<td><code>kLoadFailed</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td><code>Initialize()</code> 返回 false</td>
+<td><code>kLoadFailed</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td><code>OnPluginLoaded</code> 抛异常</td>
+<td><code>kLoadFailed</code></td>
+<td>是</td>
+</tr>
+</tbody></table>
+<p>这个区分是”失败缓存”能不能用的关键：<strong>把所有失败都缓存，会让插件开发期间极其痛苦</strong>（你改一版、编一次、被缓存挡住，必须 <code>touch</code> 才能再试）。而 <code>mtime/size</code> 鉴权保证了”只要文件真的变了，就一定重试”。</p>
+<h3 id="5-3-第⑦步：回调失败等于加载失败"><a href="#5-3-第⑦步：回调失败等于加载失败" class="headerlink" title="5.3 第⑦步：回调失败等于加载失败"></a>5.3 第⑦步：回调失败等于加载失败</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (m_onPluginLoaded) &#123;</span><br><span class="line">    <span class="keyword">try</span> &#123;</span><br><span class="line">        <span class="built_in">m_onPluginLoaded</span>(*entry);</span><br><span class="line">    &#125; <span class="built_in">catch</span> (<span class="type">const</span> std::exception&amp; ex) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;OnPluginLoaded callback failed ... plugin will not be published&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">        <span class="keyword">return</span> <span class="literal">nullptr</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>main 里注册的钩子是给插件挂 <code>NotificationSystem</code>。如果这一步失败，插件的 <code>notifications</code> 是野指针，之后任何一次”主动发通知”都会崩。所以宁可不发布这个插件。</p>
+<p>注意这里 <code>return nullptr</code> 之前<strong>没有</strong>调用 <code>entry-&gt;destroyFunc(entry-&gt;instance)</code>——<code>entry</code> 是 <code>shared_ptr</code>，离开作用域时 <code>PluginEntry</code> 的析构函数会处理。这正是 7.2 要讨论的那个析构坑。</p>
+<hr>
+<h2 id="六、ScanForChanges：一次扫描的三个阶段"><a href="#六、ScanForChanges：一次扫描的三个阶段" class="headerlink" title="六、ScanForChanges：一次扫描的三个阶段"></a>六、<code>ScanForChanges</code>：一次扫描的三个阶段</h2><p>443 行里占了 170 行，是整个模块最复杂的部分。它的结构是刻意设计的三段式：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">第一阶段（读锁）  建立 currentFiles → 比较 m_plugins → 生成 toUpdate/toDelete/toAdd</span><br><span class="line">第二阶段（无锁）  对每个待加载路径 CreatePluginInstance</span><br><span class="line">第三阶段（写锁）  真正替换/删除/追加 m_plugins → 标记 changed → 触发通知</span><br></pre></td></tr></table></figure>
+
+<p>为什么要拆成三段：**<code>dlopen</code> 可能耗时几百毫秒，绝不能在持锁期间做**。第一阶段只是读和比较（快），第三阶段只是指针搬运（快），慢的那部分放到锁外。</p>
+<h3 id="6-1-第一阶段：把磁盘状态变成一张表"><a href="#6-1-第一阶段：把磁盘状态变成一张表" class="headerlink" title="6.1 第一阶段：把磁盘状态变成一张表"></a>6.1 第一阶段：把磁盘状态变成一张表</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">struct</span> <span class="title class_">FileInfo</span> &#123;</span><br><span class="line">    std::filesystem::file_time_type mtime;</span><br><span class="line">    std::<span class="type">uintmax_t</span> size;</span><br><span class="line">&#125;;</span><br><span class="line">std::map&lt;std::string, FileInfo&gt; currentFiles;</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> (<span class="type">const</span> <span class="keyword">auto</span>&amp; entry : <span class="built_in">recursive_directory_iterator</span>(directory)) &#123;</span><br><span class="line">    <span class="keyword">if</span> (entry.<span class="built_in">is_regular_file</span>() &amp;&amp; <span class="built_in">IsPluginFile</span>(ext)) &#123;</span><br><span class="line">        <span class="keyword">if</span> (<span class="built_in">IsStagingPath</span>(entry.<span class="built_in">path</span>())) <span class="keyword">continue</span>;   <span class="comment">// 跳过副本</span></span><br><span class="line">        currentFiles[entry.<span class="built_in">path</span>().<span class="built_in">string</span>()] = &#123;mtime, size&#125;;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>然后拿这张表和 <code>m_plugins</code> 比，<strong>三种结果</strong>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">for</span> (<span class="type">const</span> <span class="keyword">auto</span>&amp; plugin : m_plugins) &#123;</span><br><span class="line">    <span class="keyword">auto</span> fileIt = currentFiles.<span class="built_in">find</span>(plugin-&gt;path);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (fileIt == currentFiles.<span class="built_in">end</span>()) &#123;</span><br><span class="line">        toDelete.<span class="built_in">push_back</span>(plugin-&gt;path);            <span class="comment">// 磁盘上没了 → 待删</span></span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (fileIt-&gt;second.mtime != plugin-&gt;lastModified ||</span><br><span class="line">               fileIt-&gt;second.size  != plugin-&gt;fileSize) &#123;</span><br><span class="line">        <span class="keyword">if</span> (失败缓存命中) &#123; <span class="comment">/* 跳过 */</span> &#125;</span><br><span class="line">        <span class="keyword">else</span> toUpdate.<span class="built_in">push_back</span>(plugin-&gt;path);       <span class="comment">// 变了 → 待重载</span></span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        <span class="comment">/* 没变，跳过 */</span></span><br><span class="line">    &#125;</span><br><span class="line">    currentFiles.<span class="built_in">erase</span>(fileIt);                      <span class="comment">// ← 比过的从表里划掉</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> (<span class="keyword">auto</span>&amp; [path, info] : currentFiles) &#123;</span><br><span class="line">    toAdd.<span class="built_in">push_back</span>(path);                           <span class="comment">// 剩下的都是新增</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>currentFiles.erase()</code> 这个手法值得学：**用”划掉已处理的”代替”再建一个已处理集合”**。遍历完 <code>m_plugins</code> 之后，表里剩下的天然就是”磁盘上有、内存里没有”的新文件。</p>
+<h3 id="6-2-第二阶段：锁外加载"><a href="#6-2-第二阶段：锁外加载" class="headerlink" title="6.2 第二阶段：锁外加载"></a>6.2 第二阶段：锁外加载</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">std::map&lt;std::string, std::shared_ptr&lt;PluginEntry&gt;&gt; updatedInstances;</span><br><span class="line"><span class="keyword">for</span> (<span class="type">const</span> <span class="keyword">auto</span>&amp; path : toUpdate) &#123;</span><br><span class="line">    <span class="keyword">auto</span> newInstance = <span class="built_in">CreatePluginInstance</span>(path, result);</span><br><span class="line">    <span class="keyword">if</span> (newInstance)                  updatedInstances[path] = std::<span class="built_in">move</span>(newInstance);</span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> (result == kLoadFailed)   记录失败缓存;</span><br><span class="line">    <span class="comment">// kSourceChangedDuringCopy：什么都不做，下轮重试</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>关键设计：旧版本还没动。</strong> <code>updatedInstances</code> 是一个”待上岗”的暂存表，此时 <code>m_plugins</code> 里还是旧对象。</p>
+<p>这意味着：<strong>新版本加载失败时，旧版本继续服务</strong>。日志里那句 <code>Failed to reload plugin, keeping old version</code> 就是承诺——热更新失败不会导致功能中断。</p>
+<h3 id="6-3-第三阶段：写锁下提交"><a href="#6-3-第三阶段：写锁下提交" class="headerlink" title="6.3 第三阶段：写锁下提交"></a>6.3 第三阶段：写锁下提交</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::unique_lock <span class="title">lock</span><span class="params">(m_pluginsMutex)</span></span>;</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> (<span class="keyword">auto</span> it = m_plugins.<span class="built_in">begin</span>(); it != m_plugins.<span class="built_in">end</span>(); ) &#123;</span><br><span class="line">    <span class="keyword">auto</span> updIt = updatedInstances.<span class="built_in">find</span>((*it)-&gt;path);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (updIt != updatedInstances.<span class="built_in">end</span>()) &#123;</span><br><span class="line">        <span class="built_in">markType</span>((*it)-&gt;instance-&gt;<span class="built_in">GetType</span>());           <span class="comment">// 旧类型</span></span><br><span class="line">        <span class="built_in">markType</span>(updIt-&gt;second-&gt;instance-&gt;<span class="built_in">GetType</span>());   <span class="comment">// 新类型</span></span><br><span class="line">        oldEntries.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(*it));           <span class="comment">// 旧对象搬到待释放列表</span></span><br><span class="line">        *it = std::<span class="built_in">move</span>(updIt-&gt;second);                 <span class="comment">// 新对象就位</span></span><br><span class="line">        changed = <span class="literal">true</span>; ++it;</span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (!std::filesystem::<span class="built_in">exists</span>((*it)-&gt;path)) &#123;</span><br><span class="line">        <span class="built_in">markType</span>(...);</span><br><span class="line">        oldEntries.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(*it));</span><br><span class="line">        it = m_plugins.<span class="built_in">erase</span>(it);</span><br><span class="line">        changed = <span class="literal">true</span>;</span><br><span class="line">    &#125; <span class="keyword">else</span> &#123; ++it; &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> (<span class="keyword">auto</span>&amp; entry : newInstances) &#123; m_plugins.<span class="built_in">push_back</span>(std::<span class="built_in">move</span>(entry)); changed = <span class="literal">true</span>; &#125;</span><br></pre></td></tr></table></figure>
+
+<p>三个细节：</p>
+<p><strong>① 删除前再确认一次文件真的不存在</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">&#125; <span class="keyword">else</span> <span class="keyword">if</span> (!std::filesystem::<span class="built_in">exists</span>((*it)-&gt;path)) &#123;</span><br></pre></td></tr></table></figure>
+
+<p>第一阶段已经判断过”磁盘上没有”，这里又查一次。因为第一阶段和第三阶段之间隔了几百毫秒的加载过程，期间用户可能又把文件放回来了。<strong>这次复查避免了误删</strong>。</p>
+<p><strong>② <code>markType</code> 同时标记旧类型和新类型</strong></p>
+<p>如果一个插件从 TOOLS 改成 PROMPTS，只标记新类型的话，客户端会以为工具列表没变而不刷新。所以两边都标。</p>
+<p><strong>③ 旧对象搬到 <code>oldEntries</code>，锁外才清</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">&#125;    <span class="comment">// 写锁作用域结束</span></span><br><span class="line">oldEntries.<span class="built_in">clear</span>();      <span class="comment">// ← 锁外释放，此时才真正 dlclose</span></span><br></pre></td></tr></table></figure>
+
+<p><code>oldEntries.clear()</code> 会触发 <code>PluginEntry</code> 析构 → <code>dlclose</code>。<code>dlclose</code> 可能很慢（要跑析构函数、卸载段），所以放到锁外。</p>
+<p>但<strong>这仍然不安全</strong>：请求线程可能正持着这个 <code>PluginEntry</code> 的 <code>shared_ptr</code> 在调插件。所以 <code>oldEntries.clear()</code> 只是”减少一次引用计数”，真正 <code>dlclose</code> 发生在最后一个请求线程放手之后。这就是 <code>shared_ptr</code> 的意义。</p>
+<h3 id="6-4-变化通知"><a href="#6-4-变化通知" class="headerlink" title="6.4 变化通知"></a>6.4 变化通知</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (changed &amp;&amp; m_onPluginsChanged) &#123;</span><br><span class="line">    <span class="built_in">m_onPluginsChanged</span>(toolsChanged, promptsChanged, resourcesChanged);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>只有真的变了才通知，而且分三个维度。main 里对应的 lambda 会据此发 <code>notifications/tools/list_changed</code> 之类的消息——客户端收到后重新拉 <code>tools/list</code>，才看得见新工具。</p>
+<p><code>changed &amp;&amp; ...</code> 这个短路很重要：<strong>每 5 秒扫描一次，没变化就绝不能发通知</strong>，否则客户端会被无意义的刷新请求淹没。</p>
+<hr>
+<h2 id="七、并发与生命周期"><a href="#七、并发与生命周期" class="headerlink" title="七、并发与生命周期"></a>七、并发与生命周期</h2><h3 id="7-1-线程视角"><a href="#7-1-线程视角" class="headerlink" title="7.1 线程视角"></a>7.1 线程视角</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">主线程（Server::Connect 循环）</span><br><span class="line">   └─ GetPluginsSnapshot()  → 加 shared_lock，拷一份 vector，立即释放</span><br><span class="line"></span><br><span class="line">扫描线程（WatchLoop，每 5 秒）</span><br><span class="line">   └─ ScanForChanges()</span><br><span class="line">        ├─ shared_lock  比对</span><br><span class="line">        ├─ （无锁）      dlopen / Initialize</span><br><span class="line">        └─ unique_lock  替换 / 删除 / 追加</span><br><span class="line"></span><br><span class="line">请求处理（在 Server 的读循环里）</span><br><span class="line">   └─ 遍历快照、调 plugin-&gt;HandleRequest()</span><br><span class="line">        └─ 期间不持任何锁</span><br></pre></td></tr></table></figure>
+
+<p><code>std::shared_mutex</code> 的读多写少特性正好对上：请求频繁读，扫描偶尔写。</p>
+<h3 id="7-2-PluginEntry-析构里的坑"><a href="#7-2-PluginEntry-析构里的坑" class="headerlink" title="7.2 PluginEntry 析构里的坑"></a>7.2 <code>PluginEntry</code> 析构里的坑</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">~<span class="built_in">PluginEntry</span>() &#123;</span><br><span class="line">    <span class="keyword">if</span> (instance) &#123;</span><br><span class="line">        instance-&gt;<span class="built_in">Shutdown</span>();</span><br><span class="line">        <span class="keyword">delete</span> instance-&gt;notifications;</span><br><span class="line">        instance = <span class="literal">nullptr</span>;</span><br><span class="line">        <span class="built_in">destroyFunc</span>(instance);      <span class="comment">// ← 这里传进去的是 nullptr</span></span><br><span class="line">        instance = <span class="literal">nullptr</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">if</span> (handle) &#123; <span class="built_in">dlclose</span>(handle); handle = <span class="literal">nullptr</span>; &#125;</span><br><span class="line">    <span class="keyword">if</span> (!stagingpath.<span class="built_in">empty</span>() &amp;&amp; stagingpath != path) &#123;</span><br><span class="line">        std::filesystem::<span class="built_in">remove</span>(stagingpath, ec);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>instance = nullptr;</code> 出现在 <code>destroyFunc(instance)</code> <strong>之前</strong>，所以插件收到的实参永远是空指针。</p>
+<p>如果插件的 <code>DestroyPlugin</code> 实现是 <code>delete plugin;</code>，传 <code>nullptr</code> 给它相当于 <code>delete nullptr</code>——恰好是合法的空操作，于是内存泄漏（插件对象从未被释放）。如果插件实现里有 <code>plugin-&gt;Shutdown()</code> 之类的成员访问，直接段错误。</p>
+<p>正确写法应该是：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">PluginAPI* p = instance;</span><br><span class="line">instance-&gt;<span class="built_in">Shutdown</span>();</span><br><span class="line"><span class="keyword">delete</span> instance-&gt;notifications;</span><br><span class="line">instance = <span class="literal">nullptr</span>;</span><br><span class="line"><span class="built_in">destroyFunc</span>(p);        <span class="comment">// ← 用备份的指针</span></span><br></pre></td></tr></table></figure>
+
+<p>这几个成员变量的初始化顺序也值得留意：构造函数里 <code>instance</code> 没被初始化为 <code>nullptr</code>，只有 <code>createFunc</code>&#x2F;<code>destroyFunc</code> 有默认值。一个”加载到一半就返回”的 <code>PluginEntry</code>，其 <code>instance</code> 是未定义的——好在 <code>CreatePluginInstance</code> 里是先 <code>make_shared</code> 再逐项赋值，且失败路径都 <code>return nullptr</code> 把整个对象丢掉。</p>
+<h3 id="7-3-谁负责释放"><a href="#7-3-谁负责释放" class="headerlink" title="7.3 谁负责释放"></a>7.3 谁负责释放</h3><table>
+<thead>
+<tr>
+<th>资源</th>
+<th>释放点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>插件对象 <code>instance</code></td>
+<td><code>~PluginEntry</code>（但见上面的坑）</td>
+</tr>
+<tr>
+<td>动态库句柄 <code>handle</code></td>
+<td><code>~PluginEntry</code> 里 <code>dlclose</code></td>
+</tr>
+<tr>
+<td>staging 副本文件</td>
+<td><code>~PluginEntry</code> 里 <code>remove</code></td>
+</tr>
+<tr>
+<td><code>NotificationSystem</code></td>
+<td><code>~PluginEntry</code> 里 <code>delete</code></td>
+</tr>
+<tr>
+<td><code>m_plugins</code> 里的条目</td>
+<td><code>UnloadPlugins</code> 或 <code>ScanForChanges</code> 的删除分支</td>
+</tr>
+</tbody></table>
+<p><code>~PluginsLoader</code> 里还会再调一次 <code>StopWatching()</code> + <code>UnloadPlugins()</code>，而 main 在退出时也调用了这两个。重复调用是安全的：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">void</span> PluginsLoader::~<span class="built_in">PluginsLoader</span>() &#123; <span class="built_in">StopWatching</span>(); <span class="built_in">UnloadPlugins</span>(); &#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>StopWatching</code> 第二次调用时 <code>m_watching</code> 已是 false、线程已 join；<code>UnloadPlugins</code> 第二次调用时 <code>m_plugins</code> 已空。</p>
+<hr>
+<h2 id="八、三条真实链路"><a href="#八、三条真实链路" class="headerlink" title="八、三条真实链路"></a>八、三条真实链路</h2><h3 id="链路一：启动时首次加载"><a href="#链路一：启动时首次加载" class="headerlink" title="链路一：启动时首次加载"></a>链路一：启动时首次加载</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">main</span><br><span class="line"> └─ LoadPlugins(&quot;./build/plugins&quot;)</span><br><span class="line">      ├─ EnsureStagingDir          → 建 .staging</span><br><span class="line">      ├─ recursive_directory_iterator</span><br><span class="line">      │    ├─ weather/libweather.so → IsStagingPath? 否 → 继续</span><br><span class="line">      │    │     └─ CreatePluginInstance</span><br><span class="line">      │    │          ├─ 记 mtime/size</span><br><span class="line">      │    │          ├─ 复制到 .staging/libweather_&lt;ns&gt;.so</span><br><span class="line">      │    │          ├─ 复查 mtime/size（没变）</span><br><span class="line">      │    │          ├─ dlopen(副本)</span><br><span class="line">      │    │          ├─ dlsym(CreatePlugin/DestroyPlugin)</span><br><span class="line">      │    │          ├─ CreatePlugin() → instance</span><br><span class="line">      │    │          ├─ Initialize() → true</span><br><span class="line">      │    │          └─ m_onPluginLoaded(entry)   ← main 挂 NotificationSystem</span><br><span class="line">      │    └─ sleep/… notification/… </span><br><span class="line">      └─ unique_lock，把 newEntries 全 push 进 m_plugins</span><br></pre></td></tr></table></figure>
+
+<h3 id="链路二：热替换一个插件"><a href="#链路二：热替换一个插件" class="headerlink" title="链路二：热替换一个插件"></a>链路二：热替换一个插件</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">你 cp 新库覆盖 build/plugins/sleep/libsleep.so</span><br><span class="line">        │ （最多 5 秒）</span><br><span class="line">WatchLoop 醒来</span><br><span class="line"> └─ ScanForChanges</span><br><span class="line">      ├─ currentFiles: libsleep.so → &#123;mtime 新, size 新&#125;</span><br><span class="line">      ├─ 比对：mtime 不同 → toUpdate = [libsleep.so]</span><br><span class="line">      ├─ （锁外）CreatePluginInstance</span><br><span class="line">      │     ├─ 复制 → .staging/libsleep_&lt;新ns&gt;.so</span><br><span class="line">      │     ├─ dlopen 新副本 → 新 instance</span><br><span class="line">      │     └─ Initialize、OnPluginLoaded</span><br><span class="line">      ├─ （写锁）oldEntries ← 旧 entry；*it = 新 entry</span><br><span class="line">      ├─ （锁外）oldEntries.clear() → 旧 entry 引用计数 -1</span><br><span class="line">      │     └─ 若没有请求在用 → 析构 → dlclose 旧句柄 → 删旧副本</span><br><span class="line">      └─ changed=true → m_onPluginsChanged(toolsChanged=true)</span><br><span class="line">            └─ main 的 lambda → SendNotification(&quot;notifications/tools/list_changed&quot;)</span><br></pre></td></tr></table></figure>
+
+<p>实测行为：<code>mv</code> 走 <code>.so</code>，<code>tools/list</code> 里立刻少一个工具；放回去，几秒后重新出现；只 <code>touch</code> 改 mtime，也会触发重载但不产生重复条目。</p>
+<h3 id="链路三：请求线程拿快照调插件"><a href="#链路三：请求线程拿快照调插件" class="headerlink" title="链路三：请求线程拿快照调插件"></a>链路三：请求线程拿快照调插件</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">main 注册的 tools/call lambda</span><br><span class="line"> └─ loader-&gt;GetPluginsSnapshot()</span><br><span class="line">      ├─ shared_lock</span><br><span class="line">      ├─ return m_plugins;      ← vector&lt;shared_ptr&gt; 的拷贝，引用计数 +1</span><br><span class="line">      └─ （锁释放）</span><br><span class="line"> └─ 遍历快照，找到名字匹配的插件</span><br><span class="line">      └─ plugin-&gt;instance-&gt;HandleRequest(json)</span><br><span class="line">            └─ 期间如果扫描线程删掉了这个插件，Entry 依然活着（引用计数 &gt; 0）</span><br></pre></td></tr></table></figure>
+
+<p><strong>这是整套并发设计的落点</strong>：扫描线程能立刻把插件从列表里摘掉，但摘不掉正在被请求使用的对象。</p>
+<hr>
+<h2 id="九、已知问题与观察点"><a href="#九、已知问题与观察点" class="headerlink" title="九、已知问题与观察点"></a>九、已知问题与观察点</h2><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>原因</th>
+<th>影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>.staging</code> 里副本越积越多</td>
+<td>仅靠 <code>~PluginEntry</code> 删除；<code>kill -9</code> &#x2F; 断电时不执行</td>
+<td>占磁盘，不影响功能；建议启动时清空</td>
+</tr>
+<tr>
+<td>强杀后重启，工具列表出现重复</td>
+<td><code>IsStagingPath</code> 判断失效时会加载自己的副本（当前已修为 <code>fileStr.size() &gt; ...</code>）</td>
+<td>修复前会导致工具重复注册</td>
+</tr>
+<tr>
+<td><code>IsStagingPath</code> 里 <code>fileStr.size() &gt; m_stagingDir.size()</code></td>
+<td>一边是规范化路径、一边是原始字符串，长度可能不等</td>
+<td>实践中恒真，能用但语义不严谨，应统一用 <code>stagingStr.size()</code></td>
+</tr>
+<tr>
+<td><code>destroyFunc(instance)</code> 传的是 nullptr</td>
+<td>见 7.2</td>
+<td>插件对象可能泄漏或崩溃</td>
+</tr>
+<tr>
+<td><code>LoadPlugins</code> 只看 <code>LoadResult::kLoadFailed</code></td>
+<td><code>kSourceChangedDuringCopy</code> 不记缓存，也不记任何日志以外的东西</td>
+<td>正确，但需要配合”下轮重试”的语义来理解</td>
+</tr>
+<tr>
+<td>监控线程每轮都 <code>recursive_directory_iterator</code></td>
+<td>没有 inotify，纯轮询</td>
+<td>插件目录很大时 CPU 占用明显</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="十、索引"><a href="#十、索引" class="headerlink" title="十、索引"></a>十、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>PluginsLoader.h:24</code></td>
+<td><code>PluginEntry</code> 定义</td>
+</tr>
+<tr>
+<td><code>PluginsLoader.h:96</code></td>
+<td><code>LoadResult</code> 三态枚举（private）</td>
+</tr>
+<tr>
+<td><code>PluginsLoader.h:118</code></td>
+<td><code>m_plugins</code> &#x2F; <code>m_pluginsMutex</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.h:127</code></td>
+<td><code>m_failedPlugins</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:12</code></td>
+<td><code>EnsureStagingDir</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:23</code></td>
+<td><code>CopyToStaging</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:47</code></td>
+<td><code>CreatePluginInstance</code>（七道工序）</td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:158</code></td>
+<td><code>GetPluginsSnapshot</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:171</code></td>
+<td><code>LoadPlugins</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:211</code></td>
+<td><code>UnloadPlugins</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:223</code></td>
+<td><code>IsPluginFile</code>（<code>.so</code> &#x2F; <code>.dll</code> &#x2F; <code>.dylib</code>）</td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:233</code></td>
+<td><code>IsStagingPath</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:249</code></td>
+<td><code>StartWatching</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:255</code></td>
+<td><code>StopWatching</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:262</code></td>
+<td><code>WatchLoop</code></td>
+</tr>
+<tr>
+<td><code>PluginsLoader.cpp:274</code></td>
+<td><code>ScanForChanges</code>（三阶段）</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>PluginsLoader 的全部复杂度都来自一句话：<strong>它要在一个多线程程序里，持续维护”磁盘文件 ↔ 活对象”这份对应关系。</strong></p>
+<ul>
+<li>对应关系的<strong>建立</strong> &#x3D; 复制 + dlopen + 初始化 + 回调</li>
+<li>对应关系的<strong>更新</strong> &#x3D; 三阶段扫描（先读后写，慢活在锁外）</li>
+<li>对应关系的<strong>拆除</strong> &#x3D; 引用计数 + 析构</li>
+</ul>
+<p>三份账（<code>m_plugins</code> &#x2F; <code>m_failedPlugins</code> &#x2F; <code>.staging</code>）就是这份对应关系在不同时间点的快照。看懂这三份账怎么变，就理解了热插拔。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/mcp-server/plugins-loader/">http://example.com/mcp-server/plugins-loader/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a><a class="post-meta__tags" href="/tags/MCP/">MCP</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/mcp-server/server/" title="Server 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">Server 技术文档</div></div><div class="info-2"><div class="info-item-1">Server 的职责可以压成一句话：把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。 它自己不做业务，只做三件事： 123① 查表：这个 method 归谁回答          → functionMap（22 项）② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop③ 收发：和对面的传输层交换字符串       → transport_（ITransport）  全文按函数组织：先看成员地图和线程模型，然后把 Server.cpp 的 30 个函数逐个讲一遍——每个函数回答四个问题：谁调它、它读什么、它写什么、哪里会坏。  一、它在整个项目里的位置1234567891011121314151617181920                     main.cpp                        │  OverrideCallback × 6                        ▼┌─────────────────────────────────────...</div></div></div></a><a class="pagination-related" href="/2026/09/08/httplib/" title="httplib"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">httplib</div></div><div class="info-2"><div class="info-item-1">   httplib API 作用    httplib::Server 创建 HTTP 服务器   server.Get() 注册 GET 路由   server.Post() 注册 POST 路由   server.Put() 注册 PUT 路由   server.Delete() 注册 DELETE 路由   server.Options() 注册 OPTIONS 路由   server.listen() 启动服务器   Request 客户端请求   req.path URL 路径   req.method HTTP 方法   req.body 请求正文   req.headers 请求头   req.get_param_value() 获取 URL 参数   req.get_header_value() 获取 Header   Response 服务器响应   res.status HTTP 状态码   res.body 响应正文   res.set_content() 返回内容   res.set_header() 设置响应头   set_chunked_conten...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/mcp-server/cmake/" title="CMakeLists 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">CMakeLists 技术文档</div></div><div class="info-2"><div class="info-item-1">CMakeLists.txt 的职责可以压成一句话：它把 6 个 .cpp 变成 1 个可执行文件，再把 5 个 .cpp 变成 5 个共享库。 理解它要区分三个时刻，很多”为什么这样写”的答案都在这个区分里： 123配置期（configure）  CMake 读 CMakeLists，检查工具链、生成 version.h、查依赖、登记目标生成期（generate）   写出 Makefile / build.ninja / compile_commands.json构建期（build）      make/ninja 调编译器，产出 mcp_server 和 5 个 .so  configure_file、find_package、add_subdirectory 发生在配置期；set(CMAKE_CXX_STANDARD 20) 影响的是构建期命令行；而 add_library(... SHARED) 到构建期才真正 gcc -shared。  一、整体结构123456789101112131415161718192021222324252627CMakeLists.txt（...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugin-api/" title="PluginAPI 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginAPI 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin / DestroyPlugin，宿主只从这两个符号进来  这份头文件既是”插件怎么自我介绍”，也是”宿主能问插件什么”。它不包含任何实现，也不引用项目的其他头文件——这一点很关键，见第二节。  一、它在整个项目里的位置123456789101112131415161718192021main.cpp   │ 六个 OverrideCallback   ▼Server ──► functionMap ──► 回调 ──► PluginsLoader::GetPluginsSnapshot()                                         │                            ...</div></div></div></a><a class="pagination-related" href="/mcp-server/stdio/" title="Stdio 传输：最瘦的一层"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">Stdio 传输：最瘦的一层</div></div><div class="info-2"><div class="info-item-1">src/transport/StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t 就是它），也是唯一不碰 socket 的一个；② 它的”生命周期”是假的——Start/Stop/IsRunning 都不改写任何成员，因为管道的生死由操作系统和父进程决定；③ 它没有任何锁，所有并发安全都靠上层 Server 的 output_mutex_ 兜着，而这个兜法有个洞（第五节讲）。1234567891011121314151617181920          ┌──────────────────────────────────────────┐          │              main.cpp（装配线）           │          │  ...</div></div></div></a><a class="pagination-related" href="/mcp-server/sse/" title="SSE 传输：一条长连接顶住两个方向"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">SSE 传输：一条长连接顶住两个方向</div></div><div class="info-2"><div class="info-item-1">src/transport/SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()/Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST /message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET /sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑...</div></div></div></a><a class="pagination-related" href="/mcp-server/server/" title="Server 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">Server 技术文档</div></div><div class="info-2"><div class="info-item-1">Server 的职责可以压成一句话：把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。 它自己不做业务，只做三件事： 123① 查表：这个 method 归谁回答          → functionMap（22 项）② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop③ 收发：和对面的传输层交换字符串       → transport_（ITransport）  全文按函数组织：先看成员地图和线程模型，然后把 Server.cpp 的 30 个函数逐个讲一遍——每个函数回答四个问题：谁调它、它读什么、它写什么、哪里会坏。  一、它在整个项目里的位置1234567891011121314151617181920                     main.cpp                        │  OverrideCallback × 6                        ▼┌─────────────────────────────────────...</div></div></div></a><a class="pagination-related" href="/mcp-server/base64/" title="MCPBuilder 中的 Base64 详解"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">MCPBuilder 中的 Base64 详解</div></div><div class="info-2"><div class="info-item-1">MCPBuilder::ImageContent &#x2F; AudioContent 做的事可以压成一句话：把一串二进制字节，变成能塞进 JSON 的可打印文本。 12345678static json ImageContent(const std::vector&lt;uint8_t&gt;&amp; data, const std::string&amp; mimeType) &#123;    auto b64 = base64::encode_into&lt;std::string&gt;(data.begin(), data.end());    return json::object(&#123;        &#123;&quot;type&quot;,     &quot;image&quot;&#125;,        &#123;&quot;mimeType&quot;, mimeType&#125;,        &#123;&quot;data&quot;,     b64&#125;    &#125;);&#125;  五行代码，背后是三个问...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E6%95%B4%E4%B8%AA%E9%A1%B9%E7%9B%AE%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">1.</span> <span class="toc-text">一、它在整个项目里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E4%B8%89%E4%BB%BD%E8%B4%A6"><span class="toc-number">2.</span> <span class="toc-text">二、三份账</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#2-1-PluginEntry%EF%BC%9A%E4%B8%80%E4%B8%AA%E6%8F%92%E4%BB%B6%E7%9A%84%E5%85%A8%E9%83%A8%E8%BA%AB%E5%AE%B6"><span class="toc-number">2.1.</span> <span class="toc-text">2.1 PluginEntry：一个插件的全部身家</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-2-m-plugins%EF%BC%9A%E5%BD%93%E5%89%8D%E6%B4%BB%E7%9D%80%E7%9A%84%E6%8F%92%E4%BB%B6"><span class="toc-number">2.2.</span> <span class="toc-text">2.2 m_plugins：当前活着的插件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-3-m-failedPlugins%EF%BC%9A%E5%A4%B1%E8%B4%A5%E7%BC%93%E5%AD%98"><span class="toc-number">2.3.</span> <span class="toc-text">2.3 m_failedPlugins：失败缓存</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-4-staging-%E7%9B%AE%E5%BD%95%EF%BC%9A%E5%89%AF%E6%9C%AC%E5%8C%BA"><span class="toc-number">2.4.</span> <span class="toc-text">2.4 .staging 目录：副本区</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E5%BF%85%E9%A1%BB%E5%85%88%E5%A4%8D%E5%88%B6%E4%B8%80%E4%BB%BD"><span class="toc-number">3.</span> <span class="toc-text">三、为什么必须先复制一份</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E5%90%AF%E5%8A%A8%E6%9C%9F%EF%BC%9A%E4%B8%89%E6%AD%A5"><span class="toc-number">4.</span> <span class="toc-text">四、启动期：三步</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-EnsureStagingDir"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 EnsureStagingDir</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-LoadPlugins%EF%BC%9A%E9%A6%96%E8%BD%AE%E5%85%A8%E9%87%8F"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 LoadPlugins：首轮全量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-StartWatching-WatchLoop"><span class="toc-number">4.3.</span> <span class="toc-text">4.3 StartWatching &#x2F; WatchLoop</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81CreatePluginInstance%EF%BC%9A%E4%B8%80%E6%9D%A1%E6%B5%81%E6%B0%B4%E7%BA%BF%EF%BC%8C%E4%B8%83%E9%81%93%E5%B7%A5%E5%BA%8F"><span class="toc-number">5.</span> <span class="toc-text">五、CreatePluginInstance：一条流水线，七道工序</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-%E7%AC%AC%E2%91%A2%E6%AD%A5%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E5%A4%8D%E6%9F%A5"><span class="toc-number">5.1.</span> <span class="toc-text">5.1 第③步：为什么要复查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-%E5%9B%9B%E7%A7%8D%E5%A4%B1%E8%B4%A5%E5%8E%9F%E5%9B%A0%EF%BC%8C%E4%B8%89%E7%A7%8D%E5%A4%84%E7%90%86"><span class="toc-number">5.2.</span> <span class="toc-text">5.2 四种失败原因，三种处理</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-%E7%AC%AC%E2%91%A6%E6%AD%A5%EF%BC%9A%E5%9B%9E%E8%B0%83%E5%A4%B1%E8%B4%A5%E7%AD%89%E4%BA%8E%E5%8A%A0%E8%BD%BD%E5%A4%B1%E8%B4%A5"><span class="toc-number">5.3.</span> <span class="toc-text">5.3 第⑦步：回调失败等于加载失败</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81ScanForChanges%EF%BC%9A%E4%B8%80%E6%AC%A1%E6%89%AB%E6%8F%8F%E7%9A%84%E4%B8%89%E4%B8%AA%E9%98%B6%E6%AE%B5"><span class="toc-number">6.</span> <span class="toc-text">六、ScanForChanges：一次扫描的三个阶段</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#6-1-%E7%AC%AC%E4%B8%80%E9%98%B6%E6%AE%B5%EF%BC%9A%E6%8A%8A%E7%A3%81%E7%9B%98%E7%8A%B6%E6%80%81%E5%8F%98%E6%88%90%E4%B8%80%E5%BC%A0%E8%A1%A8"><span class="toc-number">6.1.</span> <span class="toc-text">6.1 第一阶段：把磁盘状态变成一张表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-2-%E7%AC%AC%E4%BA%8C%E9%98%B6%E6%AE%B5%EF%BC%9A%E9%94%81%E5%A4%96%E5%8A%A0%E8%BD%BD"><span class="toc-number">6.2.</span> <span class="toc-text">6.2 第二阶段：锁外加载</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-3-%E7%AC%AC%E4%B8%89%E9%98%B6%E6%AE%B5%EF%BC%9A%E5%86%99%E9%94%81%E4%B8%8B%E6%8F%90%E4%BA%A4"><span class="toc-number">6.3.</span> <span class="toc-text">6.3 第三阶段：写锁下提交</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-4-%E5%8F%98%E5%8C%96%E9%80%9A%E7%9F%A5"><span class="toc-number">6.4.</span> <span class="toc-text">6.4 变化通知</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E5%B9%B6%E5%8F%91%E4%B8%8E%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F"><span class="toc-number">7.</span> <span class="toc-text">七、并发与生命周期</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#7-1-%E7%BA%BF%E7%A8%8B%E8%A7%86%E8%A7%92"><span class="toc-number">7.1.</span> <span class="toc-text">7.1 线程视角</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-2-PluginEntry-%E6%9E%90%E6%9E%84%E9%87%8C%E7%9A%84%E5%9D%91"><span class="toc-number">7.2.</span> <span class="toc-text">7.2 PluginEntry 析构里的坑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-3-%E8%B0%81%E8%B4%9F%E8%B4%A3%E9%87%8A%E6%94%BE"><span class="toc-number">7.3.</span> <span class="toc-text">7.3 谁负责释放</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">8.</span> <span class="toc-text">八、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%80%EF%BC%9A%E5%90%AF%E5%8A%A8%E6%97%B6%E9%A6%96%E6%AC%A1%E5%8A%A0%E8%BD%BD"><span class="toc-number">8.1.</span> <span class="toc-text">链路一：启动时首次加载</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%BA%8C%EF%BC%9A%E7%83%AD%E6%9B%BF%E6%8D%A2%E4%B8%80%E4%B8%AA%E6%8F%92%E4%BB%B6"><span class="toc-number">8.2.</span> <span class="toc-text">链路二：热替换一个插件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%89%EF%BC%9A%E8%AF%B7%E6%B1%82%E7%BA%BF%E7%A8%8B%E6%8B%BF%E5%BF%AB%E7%85%A7%E8%B0%83%E6%8F%92%E4%BB%B6"><span class="toc-number">8.3.</span> <span class="toc-text">链路三：请求线程拿快照调插件</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98%E4%B8%8E%E8%A7%82%E5%AF%9F%E7%82%B9"><span class="toc-number">9.</span> <span class="toc-text">九、已知问题与观察点</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">10.</span> <span class="toc-text">十、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">11.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

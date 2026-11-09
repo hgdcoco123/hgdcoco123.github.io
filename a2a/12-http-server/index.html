@@ -1,0 +1,659 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>A2A：HTTP 服务示例 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="a2a&#x2F;include&#x2F;a2a&#x2F;examples&#x2F;http_server.hpp 一共 209 行，一句话说完：它是一个”只认请求行里的 path 和 \r\n\r\n 之后的全部字节”的 POSIX socket 收发器，不是 HTTP 服务器框架——A2A 的 JSON-RPC 请求靠它从 TCP 里捞出来，handler 返回的字符串靠它塞回同一根连接。 先记住三件事： ① 它用 sys&#x2F;s">
+<meta property="og:type" content="article">
+<meta property="og:title" content="A2A：HTTP 服务示例">
+<meta property="og:url" content="http://example.com/a2a/12-http-server/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="a2a&#x2F;include&#x2F;a2a&#x2F;examples&#x2F;http_server.hpp 一共 209 行，一句话说完：它是一个”只认请求行里的 path 和 \r\n\r\n 之后的全部字节”的 POSIX socket 收发器，不是 HTTP 服务器框架——A2A 的 JSON-RPC 请求靠它从 TCP 里捞出来，handler 返回的字符串靠它塞回同一根连接。 先记住三件事： ① 它用 sys&#x2F;s">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T02:03:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.959Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="A2A">
+<meta property="article:tag" content="源码分析">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "A2A：HTTP 服务示例",
+  "url": "http://example.com/a2a/12-http-server/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T02:03:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.959Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/a2a/12-http-server/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'A2A：HTTP 服务示例',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">A2A：HTTP 服务示例</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">A2A：HTTP 服务示例</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T02:03:00.000Z" title="Created 2026-11-09 10:03:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.959Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/A2A/">A2A</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>a2a/include/a2a/examples/http_server.hpp</code> 一共 209 行，一句话说完：<strong>它是一个”只认请求行里的 path 和 <code>\r\n\r\n</code> 之后的全部字节”的 POSIX socket 收发器，不是 HTTP 服务器框架</strong>——A2A 的 JSON-RPC 请求靠它从 TCP 里捞出来，handler 返回的字符串靠它塞回同一根连接。</p>
+<p>先记住三件事：</p>
+<p>① 它<strong>用 <code>sys/socket.h</code> 手写</strong>（<code>socket</code>&#x2F;<code>bind</code>&#x2F;<code>listen</code>&#x2F;<code>accept</code>&#x2F;<code>read</code>&#x2F;<code>write</code>&#x2F;<code>close</code>），不依赖 httplib，连 <code>Content-Length</code> 都不解析；<br>② 它是<strong>示例层</strong>（<code>a2a/include/a2a/examples/</code>），<code>TaskManager</code> 不知道它存在，<code>A2AClient</code> 也不认识它；<br>③ 它所有的”简陋”都是可复现的坑：一次 <code>read</code> 收不完 body、状态行永远写 <code>200 OK</code>、SSE 没有心跳、<code>stop()</code> 停不掉服务。</p>
+<hr>
+<h2 id="一、它在项目里的位置：库只给了”协议”，没给”服务器”"><a href="#一、它在项目里的位置：库只给了”协议”，没给”服务器”" class="headerlink" title="一、它在项目里的位置：库只给了”协议”，没给”服务器”"></a>一、它在项目里的位置：库只给了”协议”，没给”服务器”</h2><p><code>a2a</code> 库提供模型、JSON-RPC 信封、HTTP <strong>客户端</strong>、<code>TaskManager</code>、<code>ITaskStore</code>，<strong>唯独没有服务端</strong>。所以每个示例进程都得自己造入口：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">                    ┌───────────────────────────────┐</span><br><span class="line">                    │  a2a 库（真·库）               │</span><br><span class="line">                    │  AgentMessage / JsonRpcRequest │</span><br><span class="line">                    │  HttpClient / TaskManager      │</span><br><span class="line">                    └───────────────┬───────────────┘</span><br><span class="line">                                    │ 只被 include</span><br><span class="line">      ┌─────────────────────────────┼──────────────────────────────┐</span><br><span class="line">┌─────▼──────────┐        ┌─────────▼─────────┐          ┌─────────▼─────────┐</span><br><span class="line">│ http_server.hpp│◄───────┤ orchestrator_main │          │ math_agent_main   │</span><br><span class="line">│ 209 行 socket  │        │ 注册 3 个 handler │          │ 注册 3 个 handler │</span><br><span class="line">└─────┬──────────┘        └───────────────────┘          └───────────────────┘</span><br><span class="line">      │ accept / read / write</span><br><span class="line">      ▼</span><br><span class="line"> 客户端（curl / A2AClient / 另一个 Agent）</span><br></pre></td></tr></table></figure>
+
+<p><code>orchestrator_main.cpp:120</code> 是决定后面一切的一行——<code>HttpServer server(port);</code> 是 <strong><code>start()</code> 的栈对象</strong>；它的引用被另一个线程捕获（141 行）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::thread <span class="title">server_thread</span><span class="params">([&amp;server]() &#123; server.start(); &#125;)</span></span>;</span><br></pre></td></tr></table></figure>
+
+<p>而 <code>server.start()</code> 内部是 <code>while (running_) accept(...)</code>，<strong>永不返回</strong>，所以末尾 <code>server_thread.join()</code>（161 行）也永不返回。正常路径靠”进程就停在这儿”蒙混过关；一旦中间抛异常，<code>server</code> 先析构、另一线程还在 <code>accept</code> 里用它，同时 joinable 的 <code>server_thread</code> 被析构 → <code>std::terminate</code>。这是本文件最隐蔽的生命周期耦合。</p>
+<hr>
+<h2 id="二、类的全部家当：两个-map、一个-int、一个-bool"><a href="#二、类的全部家当：两个-map、一个-int、一个-bool" class="headerlink" title="二、类的全部家当：两个 map、一个 int、一个 bool"></a>二、类的全部家当：两个 map、一个 int、一个 bool</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:205</span></span><br><span class="line"><span class="type">int</span> port_;</span><br><span class="line"><span class="type">bool</span> running_;</span><br><span class="line">std::map&lt;std::string, RequestHandler&gt; handlers_;</span><br><span class="line">std::map&lt;std::string, StreamHandler&gt; stream_handlers_;</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>成员</th>
+<th>谁写</th>
+<th>谁读</th>
+<th>问题</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>port_</code></td>
+<td>构造函数</td>
+<td><code>bind</code></td>
+<td>无校验</td>
+</tr>
+<tr>
+<td><code>running_</code></td>
+<td><code>start()</code> 置 true、<code>stop()</code> 置 false</td>
+<td><code>while (running_)</code></td>
+<td>**普通 <code>bool</code>**，跨线程无同步 → 数据竞争</td>
+</tr>
+<tr>
+<td><code>handlers_</code></td>
+<td><code>register_handler</code></td>
+<td><code>handle_client</code></td>
+<td>无锁；<code>start()</code> 之后注册即竞态</td>
+</tr>
+<tr>
+<td><code>stream_handlers_</code></td>
+<td><code>register_stream_handler</code></td>
+<td><code>handle_client</code></td>
+<td>同上</td>
+</tr>
+</tbody></table>
+<p>两个回调类型（21、23 行）方向相反，别混：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">using</span> RequestHandler = std::function&lt;std::<span class="built_in">string</span>(<span class="type">const</span> std::string&amp;)&gt;;</span><br><span class="line"><span class="comment">//                                        ↑ 只给 body，返回完整响应体，状态行由服务器拼</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">using</span> StreamHandler = std::function&lt;<span class="built_in">void</span>(<span class="type">const</span> std::string&amp;, std::function&lt;<span class="built_in">bool</span>(<span class="type">const</span> std::string&amp;)&gt;)&gt;;</span><br><span class="line"><span class="comment">//                                         ↑ body        ↑ 服务器把&quot;写一个事件&quot;的能力借给业务</span></span><br></pre></td></tr></table></figure>
+
+<p><code>RequestHandler</code> 是”应用 → 服务器”的一次性求值；<code>StreamHandler</code> 是”服务器 → 应用”的能力出借，每调一次回调写一个 SSE 事件，返回 <code>bool</code> 表示”这次 <code>write</code> 写进去了没有”。<strong>为什么不让 handler 返回 <code>vector&lt;string&gt;</code>？</strong> 那就等于”攒齐再发”，流式退化为批量。代价是回调的生命周期被绑死在 handler 栈帧上——第七节会出事。</p>
+<hr>
+<h2 id="三、start-：七步走到-accept-死循环"><a href="#三、start-：七步走到-accept-死循环" class="headerlink" title="三、start()：七步走到 accept 死循环"></a>三、<code>start()</code>：七步走到 <code>accept</code> 死循环</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:44（节选）</span></span><br><span class="line">running_ = <span class="literal">true</span>;</span><br><span class="line"><span class="type">int</span> server_fd = <span class="built_in">socket</span>(AF_INET, SOCK_STREAM, <span class="number">0</span>);                        <span class="comment">// ①</span></span><br><span class="line"><span class="keyword">if</span> (server_fd &lt; <span class="number">0</span>) <span class="keyword">throw</span> std::<span class="built_in">runtime_error</span>(<span class="string">&quot;Failed to create socket&quot;</span>);</span><br><span class="line"><span class="type">int</span> opt = <span class="number">1</span>;</span><br><span class="line"><span class="built_in">setsockopt</span>(server_fd, SOL_SOCKET, SO_REUSEADDR, &amp;opt, <span class="built_in">sizeof</span>(opt));     <span class="comment">// ②</span></span><br><span class="line">address.sin_addr.s_addr = INADDR_ANY;                                   <span class="comment">// ③ 0.0.0.0</span></span><br><span class="line">address.sin_port = <span class="built_in">htons</span>(port_);</span><br><span class="line"><span class="keyword">if</span> (<span class="built_in">bind</span>(...) &lt; <span class="number">0</span>) &#123; ... &#125;</span><br><span class="line"><span class="keyword">if</span> (<span class="built_in">listen</span>(server_fd, <span class="number">10</span>) &lt; <span class="number">0</span>) &#123; ... &#125;                                  <span class="comment">// ④ backlog=10</span></span><br><span class="line"><span class="keyword">while</span> (running_) &#123;                                                      <span class="comment">// ⑤</span></span><br><span class="line">    <span class="type">int</span> client_fd = <span class="built_in">accept</span>(server_fd, (<span class="keyword">struct</span> sockaddr*)&amp;client_addr, &amp;client_len);</span><br><span class="line">    <span class="keyword">if</span> (client_fd &lt; <span class="number">0</span>) <span class="keyword">continue</span>;                                        <span class="comment">// ⑥</span></span><br><span class="line">    std::<span class="built_in">thread</span>([<span class="keyword">this</span>, client_fd]() &#123; <span class="keyword">this</span>-&gt;<span class="built_in">handle_client</span>(client_fd); &#125;).<span class="built_in">detach</span>();  <span class="comment">// ⑦</span></span><br><span class="line">&#125;</span><br><span class="line"><span class="built_in">close</span>(server_fd);                                                       <span class="comment">// ⑧ 基本到不了</span></span><br></pre></td></tr></table></figure>
+
+<p>**① <code>socket</code> 失败就 <code>throw</code>**，但头文件没有 <code>&lt;stdexcept&gt;</code>——现在能编过靠标准库的传递包含，换实现就可能编不过。</p>
+<p><strong>② <code>SO_REUSEADDR</code> 是对的</strong>：没有它，重启时上一次的 <code>TIME_WAIT</code> 会让 <code>bind</code> 报 <code>Address already in use</code>，你会误判成”端口没释放”。</p>
+<p><strong>③ <code>INADDR_ANY</code> &#x3D; <code>0.0.0.0</code>，不是回环</strong>：这个演示服务对<strong>整个局域网</strong>开放，且零鉴权，<code>message/send</code> 谁都能发，一发就是一次 Qwen 计费调用。</p>
+<p><strong>④ backlog 只有 10</strong>：并发一高内核直接丢 SYN，客户端看到”连接超时”而不是”服务忙”。</p>
+<p>**⑤ 循环条件读非原子 <code>bool</code>**：与 <code>stop()</code> 构成数据竞争（UB），x86 上大概率”看起来能停”。</p>
+<p>**⑥ <code>accept</code> 失败就 <code>continue</code>，不看 <code>errno</code>**：fd 耗尽（<code>EMFILE</code>）时立刻重来 → <strong>100% CPU 空转，日志里一行都没有</strong>。</p>
+<p><strong>⑦ <code>detach</code> 每连接一线程</strong>：线程数 &#x3D; 并发数，无池化无上限；<code>detach</code> 后没人能 join，析构时它们仍在跑并捕获 <code>this</code>；默认 8MB 栈 × 100 连接 &#x3D; 800MB 虚拟内存。</p>
+<p><strong>⑧ <code>close(server_fd)</code> 在循环外</strong>：要走到它，<code>running_</code> 得变 false <strong>且</strong>当前 <code>accept</code> 得返回——第八节说明 <code>stop()</code> 做不到后者。</p>
+<hr>
+<h2 id="四、handle-client-：一次-read-定生死"><a href="#四、handle-client-：一次-read-定生死" class="headerlink" title="四、handle_client()：一次 read 定生死"></a>四、<code>handle_client()</code>：一次 <code>read</code> 定生死</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:100</span></span><br><span class="line"><span class="type">char</span> buffer[<span class="number">8192</span>] = &#123;<span class="number">0</span>&#125;;</span><br><span class="line"><span class="type">ssize_t</span> bytes_read = <span class="built_in">read</span>(client_fd, buffer, <span class="built_in">sizeof</span>(buffer) - <span class="number">1</span>);   <span class="comment">// ← 只读一次</span></span><br><span class="line"><span class="keyword">if</span> (bytes_read &lt;= <span class="number">0</span>) &#123; <span class="built_in">close</span>(client_fd); <span class="keyword">return</span>; &#125;</span><br><span class="line"><span class="function">std::string <span class="title">request</span><span class="params">(buffer, bytes_read)</span></span>;</span><br></pre></td></tr></table></figure>
+
+<p>8191 字节上限。**关键在”只读一次”**：TCP 是字节流，一次 <code>read</code> 返回多少完全由内核决定。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">理想（本机、小请求）：write(300 字节) ─► 内核缓冲 ─► read 一次拿全 300 ✅</span><br><span class="line">真实（跨机/大请求）：write(11000 字节) ─► 内核分两段</span><br><span class="line">                              read 第一次 8191 字节</span><br><span class="line">                              ← 剩 2809 字节还在内核，没人再读</span><br></pre></td></tr></table></figure>
+
+<p>HTTP 的 body 边界<strong>由 <code>Content-Length</code>（或 chunked）决定，不由 <code>read</code> 决定</strong>。这个服务器两条都没实现，它把”已读到的全部字节”当 body：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:112（节选）</span></span><br><span class="line"><span class="function">std::istringstream <span class="title">request_stream</span><span class="params">(request)</span></span>;</span><br><span class="line">request_stream &gt;&gt; method &gt;&gt; path &gt;&gt; version;</span><br><span class="line"></span><br><span class="line">std::string body;</span><br><span class="line"><span class="type">size_t</span> body_pos = request.<span class="built_in">find</span>(<span class="string">&quot;\r\n\r\n&quot;</span>);</span><br><span class="line"><span class="keyword">if</span> (body_pos != std::string::npos) &#123;</span><br><span class="line">    body = request.<span class="built_in">substr</span>(body_pos + <span class="number">4</span>);      <span class="comment">// ← 空行之后的全部，不看 Content-Length</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">客户端字节：POST / HTTP/1.1\r\n  Content-Length: 42\r\n  \r\n  &#123;&quot;jsonrpc&quot;:...&#125;</span><br><span class="line">            └────────── request[0 .. bytes_read-1] ──────────┘</span><br><span class="line">                 │                              │</span><br><span class="line">                 ▼ istringstream 取首行          ▼ find + 4</span><br><span class="line">            POST / HTTP/1.1            body = 空行后全部（多一字节就多，少一字节就少）</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>情况</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>body &gt; 8191 字节 &#x2F; 请求分两次到达</td>
+<td><code>json::parse</code> 拿到截断 JSON → 抛异常 → 500</td>
+</tr>
+<tr>
+<td>keep-alive 连发两条</td>
+<td>第二条字节混进第一条 body → 尾部垃圾 → 解析失败</td>
+</tr>
+<tr>
+<td>没有 <code>\r\n\r\n</code>（纯 <code>\n</code> 换行）</td>
+<td><code>body</code> 为空，<strong>照样调 handler</strong></td>
+</tr>
+</tbody></table>
+<p>demo 一直没暴露，是因为请求都是本机、几百字节、一次写完。换成”带 <code>agent_card</code> 的注册请求”（<code>registry_server_main.cpp</code> 吃的正是这个）或长文本立刻复现。body 为空时 <code>json::parse(&quot;&quot;)</code> 抛异常、被 catch 成 <code>InternalError</code> 返回，于是 <code>curl http://localhost:5000/</code> 看到的是：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span><span class="attr">&quot;jsonrpc&quot;</span><span class="punctuation">:</span><span class="string">&quot;2.0&quot;</span><span class="punctuation">,</span><span class="attr">&quot;id&quot;</span><span class="punctuation">:</span><span class="string">&quot;1&quot;</span><span class="punctuation">,</span><span class="attr">&quot;error&quot;</span><span class="punctuation">:</span><span class="punctuation">&#123;</span><span class="attr">&quot;code&quot;</span><span class="punctuation">:</span><span class="number">-32603</span><span class="punctuation">,</span><span class="attr">&quot;message&quot;</span><span class="punctuation">:</span><span class="string">&quot;[json.exception.parse_error.101] ...&quot;</span><span class="punctuation">&#125;</span><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>而状态行写着 <code>HTTP/1.1 500 OK</code>。</p>
+<hr>
+<h2 id="五、路由：只看-path，不看方法"><a href="#五、路由：只看-path，不看方法" class="headerlink" title="五、路由：只看 path，不看方法"></a>五、路由：只看 path，不看方法</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:131</span></span><br><span class="line"><span class="keyword">auto</span> stream_it = stream_handlers_.<span class="built_in">find</span>(path);</span><br><span class="line"><span class="keyword">if</span> (is_stream_request &amp;&amp; stream_it != stream_handlers_.<span class="built_in">end</span>()) &#123;</span><br><span class="line">    <span class="built_in">handle_stream_request</span>(client_fd, body, stream_it-&gt;second);</span><br><span class="line">    <span class="keyword">return</span>;</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">auto</span> it = handlers_.<span class="built_in">find</span>(path);</span><br><span class="line"><span class="keyword">if</span> (it != handlers_.<span class="built_in">end</span>()) &#123; ... &#125; <span class="keyword">else</span> &#123; status_code = <span class="number">404</span>; ... &#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>std::map::find</code> 是<strong>精确匹配</strong>：<code>/</code> 与 <code>/a2a</code> 是两个键，<code>/v1/agents?x=1</code> 匹配不上 <code>/v1/agents</code>（query 没剥），没有前缀匹配、没有通配。</p>
+<table>
+<thead>
+<tr>
+<th>进程</th>
+<th>path</th>
+<th>类型</th>
+<th>位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>orchestrator</td>
+<td><code>/</code></td>
+<td>普通 + 流式</td>
+<td><code>orchestrator_main.cpp:123</code>、<code>128</code></td>
+</tr>
+<tr>
+<td>orchestrator &#x2F; math</td>
+<td><code>/.well-known/agent-card.json</code></td>
+<td>普通</td>
+<td><code>orchestrator_main.cpp:134</code>、<code>math_agent_main.cpp:93</code></td>
+</tr>
+<tr>
+<td>math agent</td>
+<td><code>/</code></td>
+<td>普通 + 流式</td>
+<td><code>math_agent_main.cpp:83</code>、<code>88</code></td>
+</tr>
+<tr>
+<td>registry</td>
+<td><code>/v1/agent/register</code>、<code>deregister</code>、<code>heartbeat</code>、<code>find</code>、<code>/v1/agents</code></td>
+<td>普通</td>
+<td><code>registry_server_main.cpp:42-64</code></td>
+</tr>
+</tbody></table>
+<p><strong>① 方法完全不参与路由。</strong> <code>method</code> 解析出来（114 行）之后<strong>再也没被用过</strong>：<code>GET /</code>、<code>DELETE /</code>、<code>OPTIONS /</code> 全打进业务；浏览器预检 <code>OPTIONS /</code> 拿到的是 JSON-RPC 错误体，因为响应头只有 <code>Access-Control-Allow-Origin</code>，没有 <code>Allow-Methods</code>&#x2F;<code>Allow-Headers</code>（159 行）。</p>
+<p><strong>② “一个端点两种行为”是靠 body 猜的</strong>，整个文件最值得单讲的一处：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:124</span></span><br><span class="line"><span class="type">bool</span> is_stream_request = <span class="literal">false</span>;</span><br><span class="line"><span class="keyword">if</span> (!body.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">    is_stream_request = (body.<span class="built_in">find</span>(<span class="string">&quot;\&quot;message/stream\&quot;&quot;</span>) != std::string::npos);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>nlohmann::json::dump()</code> 输出紧凑格式，<code>&#123;&quot;method&quot;:&quot;message/stream&quot;&#125;</code> 确实含这个子串，正常请求都命中。<strong>反过来就炸</strong>：普通 <code>message/send</code> 只要用户文本里含 <code>message/stream</code>（比如用户问”你们支持 message&#x2F;stream 吗”），同样命中 → 先发 <code>200 + text/event-stream</code> 头 → 进去第一件事是</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// orchestrator_main.cpp:238</span></span><br><span class="line"><span class="keyword">if</span> (request.<span class="built_in">method</span>() != <span class="string">&quot;message/stream&quot;</span>) &#123;</span><br><span class="line">    <span class="built_in">write_callback</span>(&#123;&#123;<span class="string">&quot;code&quot;</span>, <span class="number">-32601</span>&#125;, &#123;<span class="string">&quot;message&quot;</span>, <span class="string">&quot;Method not found for streaming&quot;</span>&#125;&#125;.<span class="built_in">dump</span>());</span><br><span class="line">    <span class="keyword">return</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>客户端收到的是一个 <strong>200 + SSE 规格的错误帧</strong>，不是它期望的 JSON-RPC 响应。正确做法是 parse 出 <code>method</code> 字段再比，或干脆分成 <code>/</code> 与 <code>/stream</code> 两个 path。</p>
+<p><strong>③ 两个 handler 共用 path <code>/</code> 能成立</strong>，是因为它们存在两个不同的 map 里。代价是必须成对注册：漏一个就是”永远不走流式”或”走了流式却没实现”。</p>
+<hr>
+<h2 id="六、响应构造：状态行永远写-200-OK"><a href="#六、响应构造：状态行永远写-200-OK" class="headerlink" title="六、响应构造：状态行永远写 200 OK"></a>六、响应构造：状态行永远写 <code>200 OK</code></h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:155</span></span><br><span class="line">response &lt;&lt; <span class="string">&quot;HTTP/1.1 &quot;</span> &lt;&lt; status_code &lt;&lt; <span class="string">&quot; OK\r\n&quot;</span>;        <span class="comment">// ← 原因短语写死</span></span><br><span class="line">response &lt;&lt; <span class="string">&quot;Content-Type: application/json\r\n&quot;</span>;</span><br><span class="line">response &lt;&lt; <span class="string">&quot;Content-Length: &quot;</span> &lt;&lt; response_body.<span class="built_in">length</span>() &lt;&lt; <span class="string">&quot;\r\n&quot;</span>;</span><br><span class="line">response &lt;&lt; <span class="string">&quot;Access-Control-Allow-Origin: *\r\n&quot;</span>;</span><br><span class="line">response &lt;&lt; <span class="string">&quot;\r\n&quot;</span> &lt;&lt; response_body;</span><br><span class="line"><span class="built_in">write</span>(client_fd, response_str.<span class="built_in">c_str</span>(), response_str.<span class="built_in">length</span>());   <span class="comment">// ← 返回值没人看</span></span><br><span class="line"><span class="built_in">close</span>(client_fd);</span><br></pre></td></tr></table></figure>
+
+<p>线上一共 <strong>4 个头</strong>：状态行（<code>code</code> 是变量、短语是常量）、<code>Content-Type: application/json</code>（404&#x2F;500 也用，这个对）、<code>Content-Length</code>（唯一算准的字段）、<code>Access-Control-Allow-Origin: *</code>（仅此一个 CORS 头）。</p>
+<h3 id="为什么-404-OK-是真问题"><a href="#为什么-404-OK-是真问题" class="headerlink" title="为什么 404 OK 是真问题"></a>为什么 <code>404 OK</code> 是真问题</h3><p>RFC 9110 说 reason-phrase 已过时、客户端应忽略，所以<strong>代码</strong>通常不受伤，受伤的是人：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">$ curl -i http://localhost:5000/wrong-path</span><br><span class="line">HTTP/1.1 404 OK                     ← 第一反应是&quot;到底 404 还是 OK&quot;</span><br><span class="line">&#123;&quot;error&quot;:&quot;Not Found&quot;&#125;</span><br></pre></td></tr></table></figure>
+
+<p>日志&#x2F;网关常按 <code>&quot; 200 &quot;</code> 或 <code>&quot; OK&quot;</code> 做字符串匹配，<code>404 OK</code> 同时命中两条规则；排障时你会怀疑状态码变量没生效——它生效了，只是短语没跟着变。修法一行三元表达式，没修说明这段代码从没被当”服务器”认真看过。</p>
+<h3 id="write-只调一次，返回值没人看"><a href="#write-只调一次，返回值没人看" class="headerlink" title="write 只调一次，返回值没人看"></a><code>write</code> 只调一次，返回值没人看</h3><p><code>write</code> 可能返回<strong>小于请求长度</strong>的值（发送缓冲满、被信号打断）：<code>Content-Length: 5000</code> 实际只写 3000，客户端等剩下 2000，直到超时才报错。它还会被 <code>SIGPIPE</code> 干掉：对端已 <code>close</code> 时 <code>write</code> 触发信号，<strong>默认行为是终止进程</strong>，而全文没有 <code>signal(SIGPIPE, SIG_IGN)</code> 也没有 <code>MSG_NOSIGNAL</code>。所以”客户端按 Ctrl-C”在 SSE 场景下等于”服务端进程消失”。</p>
+<h3 id="异常体是拼出来的"><a href="#异常体是拼出来的" class="headerlink" title="异常体是拼出来的"></a>异常体是拼出来的</h3><p><code>response_body = std::string(&quot;&#123;\&quot;error\&quot;:\&quot;&quot;) + e.what() + &quot;\&quot;&#125;&quot;;</code>（147 行）——<code>e.what()</code> 里出现一个 <code>&quot;</code> 或换行，这条 JSON 就废了，而 <code>json::parse</code> 的报错信息恰好带引号、冒号、逗号。于是”服务器返回 500”变成”服务器返回乱码”。SSE 的异常帧（198 行）是同一个毛病。</p>
+<hr>
+<h2 id="七、handle-stream-request-：SSE-只有-data-一行"><a href="#七、handle-stream-request-：SSE-只有-data-一行" class="headerlink" title="七、handle_stream_request()：SSE 只有 data: 一行"></a>七、<code>handle_stream_request()</code>：SSE 只有 <code>data:</code> 一行</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:172（节选）</span></span><br><span class="line">header &lt;&lt; <span class="string">&quot;HTTP/1.1 200 OK\r\n&quot;</span>;</span><br><span class="line">header &lt;&lt; <span class="string">&quot;Content-Type: text/event-stream\r\n&quot;</span>;</span><br><span class="line">header &lt;&lt; <span class="string">&quot;Cache-Control: no-cache\r\n&quot;</span>;</span><br><span class="line">header &lt;&lt; <span class="string">&quot;Connection: keep-alive\r\n&quot;</span>;</span><br><span class="line">header &lt;&lt; <span class="string">&quot;Access-Control-Allow-Origin: *\r\n\r\n&quot;</span>;</span><br><span class="line"><span class="keyword">if</span> (<span class="built_in">write</span>(client_fd, header_str.<span class="built_in">c_str</span>(), header_str.<span class="built_in">length</span>()) &lt; <span class="number">0</span>) &#123; <span class="built_in">close</span>(client_fd); <span class="keyword">return</span>; &#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">try</span> &#123;</span><br><span class="line">    <span class="built_in">handler</span>(body, [client_fd](<span class="type">const</span> std::string&amp; event_data) -&gt; <span class="type">bool</span> &#123;</span><br><span class="line">        std::string sse_event = <span class="string">&quot;data: &quot;</span> + event_data + <span class="string">&quot;\n\n&quot;</span>;</span><br><span class="line">        <span class="type">ssize_t</span> written = <span class="built_in">write</span>(client_fd, sse_event.<span class="built_in">c_str</span>(), sse_event.<span class="built_in">length</span>());</span><br><span class="line">        <span class="keyword">return</span> written &gt; <span class="number">0</span>;</span><br><span class="line">    &#125;);</span><br><span class="line">&#125; <span class="built_in">catch</span> (<span class="type">const</span> std::exception&amp; e) &#123;</span><br><span class="line">    std::string error_event = <span class="string">&quot;data: &#123;\&quot;error\&quot;:\&quot;&quot;</span> + std::<span class="built_in">string</span>(e.<span class="built_in">what</span>()) + <span class="string">&quot;\&quot;&#125;\n\n&quot;</span>;</span><br><span class="line">    <span class="built_in">write</span>(client_fd, error_event.<span class="built_in">c_str</span>(), error_event.<span class="built_in">length</span>());</span><br><span class="line">&#125;</span><br><span class="line"><span class="built_in">close</span>(client_fd);</span><br></pre></td></tr></table></figure>
+
+<p>线上长这样：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">HTTP/1.1 200 OK / Content-Type: text/event-stream / Cache-Control: no-cache</span><br><span class="line">Connection: keep-alive / Access-Control-Allow-Origin: *</span><br><span class="line">                            ← 空行 = 头结束；每个 data 行后跟一个空行 = 一条事件结束</span><br><span class="line">data: &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;1&quot;,&quot;result&quot;:&#123;&quot;type&quot;:&quot;stream_start&quot;,&quot;contextId&quot;:&quot;ctx-1&quot;&#125;&#125;</span><br><span class="line">data: &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;1&quot;,&quot;result&quot;:&#123;&quot;type&quot;:&quot;intent&quot;,&quot;intent&quot;:&quot;math&quot;&#125;&#125;</span><br><span class="line">data: &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;1&quot;,&quot;result&quot;:&#123;&quot;type&quot;:&quot;chunk&quot;,&quot;content&quot;:&quot;25&quot;&#125;&#125;</span><br><span class="line">data: &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;1&quot;,&quot;result&quot;:&#123;&quot;type&quot;:&quot;stream_end&quot;,&quot;message&quot;:&#123;...&#125;&#125;&#125;</span><br><span class="line">（然后 close：没有 event:、retry:、心跳，也没有结束标记）</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>缺失</th>
+<th>规范里是什么</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>event:</code></td>
+<td>事件类型，默认 <code>message</code></td>
+<td>客户端只能靠 <code>result.type</code> 自己分派</td>
+</tr>
+<tr>
+<td><code>retry:</code></td>
+<td>重连间隔</td>
+<td>浏览器 <code>EventSource</code> 盲等 3s 后重连，业务被重跑</td>
+</tr>
+<tr>
+<td><code>: ping</code></td>
+<td>注释行心跳</td>
+<td>空闲超代理 idle timeout（nginx 60s）被掐，<strong>服务器不知道</strong></td>
+</tr>
+<tr>
+<td><code>id:</code></td>
+<td>配合 <code>Last-Event-ID</code> 续传</td>
+<td>断线只能整段重放</td>
+</tr>
+</tbody></table>
+<h3 id="Connection-keep-alive-是个谎"><a href="#Connection-keep-alive-是个谎" class="headerlink" title="Connection: keep-alive 是个谎"></a><code>Connection: keep-alive</code> 是个谎</h3><p>HTTP&#x2F;1.1 里响应若既无 <code>Content-Length</code> 也无 <code>Transfer-Encoding: chunked</code>，<strong>body 边界只能靠连接关闭表示</strong>。这个响应两样都没有，本质是 <code>Connection: close</code> 语义，头里却写 <code>keep-alive</code>。宽松客户端（curl）读到 EOF 正常结束；严格的复用逻辑会在这根连接上发第二个请求，拿到 <code>RST</code>。报应形态是”偶尔一次请求莫名失败”。</p>
+<h3 id="write-callback-的返回值语义是错的"><a href="#write-callback-的返回值语义是错的" class="headerlink" title="write_callback 的返回值语义是错的"></a><code>write_callback</code> 的返回值语义是错的</h3><p><code>return written &gt; 0</code> 表达的是”<strong>至少写进去 1 字节</strong>“，不是”整个事件写完”，业务侧却当成功（<code>orchestrator_main.cpp:346</code>：<code>if (!write_callback(chunk_event.dump())) &#123; ... return; &#125;</code>）。一次短写（200 字节只写 120）被判成功 → SSE 帧劈开 → 客户端解析出残行 → 整条流报废。正确写法是循环 <code>write</code> 直到写满，或用 <code>send(..., MSG_NOSIGNAL)</code> 并处理 <code>EINTR</code>。</p>
+<h3 id="回调捕获裸-fd，生命周期被绑死"><a href="#回调捕获裸-fd，生命周期被绑死" class="headerlink" title="回调捕获裸 fd，生命周期被绑死"></a>回调捕获裸 fd，生命周期被绑死</h3><p><code>client_fd</code> 按值捕获看着安全，真正的约束是<strong>闭包不能活得比 handler 久</strong>：<code>handler</code> 返回后立刻 <code>close(client_fd)</code>。若业务把回调存进队列、交给后台线程异步发，那个 fd 可能已分配给另一个连接——<strong>你的推送会写进别人的响应里</strong>。把”同步一次性”接口当”异步推送”用，事故就是这么来的。</p>
+<hr>
+<h2 id="八、stop-：置标志不等于停服务"><a href="#八、stop-：置标志不等于停服务" class="headerlink" title="八、stop()：置标志不等于停服务"></a>八、<code>stop()</code>：置标志不等于停服务</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_server.hpp:95</span></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">stop</span><span class="params">()</span> </span>&#123; running_ = <span class="literal">false</span>; &#125;</span><br></pre></td></tr></table></figure>
+
+<p>三行，只做<strong>一件</strong>事。没做的：<code>shutdown</code>&#x2F;<code>close(server_fd)</code>（让 <code>accept</code> 立刻返回，否则循环条件没机会重估）、<code>shutdown</code> 在跑的长连接（让 SSE 线程醒来）、<code>join</code> 连接线程（全是 <code>detach</code>，join 不了）、原子化 <code>running_</code>。</p>
+<p><code>stop()</code> 唯一调用者是析构（27 行），所以”优雅停机”在这实现里不存在：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">main 线程                              accept 线程</span><br><span class="line">   │                                       │</span><br><span class="line">   │  ~HttpServer → stop(): running_=false  │  while (running_) 正在 accept() 里睡着</span><br><span class="line">   │  对象已析构，内存归还                   │        ↑ 没人叫醒它</span><br><span class="line">   │                                       │  下一个连接 → accept 返回 → 读 this-&gt;running_</span><br><span class="line">   │                                       │  ← 读已释放内存（UB）</span><br></pre></td></tr></table></figure>
+
+<p>orchestrator 里更具体：<code>server.start()</code> 跑在 <code>server_thread</code> 上，<code>join()</code> 在 <code>start()</code> 末尾，<strong>永远等不到</strong>。”Ctrl-C 退出”只能靠信号杀进程，<code>stop()</code> 那条路径在正常运行时是死代码。正确写法只需三行：<code>server_fd</code> 存成员，<code>stop()</code> 里 <code>shutdown+close</code>，<code>accept</code> 返回 -1 后按 <code>running_</code> 决定 <code>continue</code> 还是 <code>break</code>。</p>
+<hr>
+<h2 id="九、三条真实链路"><a href="#九、三条真实链路" class="headerlink" title="九、三条真实链路"></a>九、三条真实链路</h2><h3 id="链路-A：一次普通-message-send"><a href="#链路-A：一次普通-message-send" class="headerlink" title="链路 A：一次普通 message/send"></a>链路 A：一次普通 <code>message/send</code></h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line">curl -X POST http://localhost:5000/ -d &#x27;&#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;req-1&quot;,</span><br><span class="line">  &quot;method&quot;:&quot;message/send&quot;,&quot;params&quot;:&#123;&quot;message&quot;:&#123;&quot;role&quot;:&quot;user&quot;,</span><br><span class="line">  &quot;contextId&quot;:&quot;ctx-1&quot;,&quot;parts&quot;:[&#123;&quot;kind&quot;:&quot;text&quot;,&quot;text&quot;:&quot;1+1&quot;&#125;]&#125;,&quot;historyLength&quot;:5&#125;&#125;&#x27;</span><br><span class="line">  ▼</span><br><span class="line">accept() → client_fd（81）→ std::thread(handle_client).detach()（87）</span><br><span class="line">  ▼</span><br><span class="line">read 一次（102）→ istringstream 取 &quot;POST&quot; &quot;/&quot; &quot;HTTP/1.1&quot;（114）</span><br><span class="line">  ▼</span><br><span class="line">find(&quot;\r\n\r\n&quot;)+4 → body（118-120）→ 子串没命中 message/stream → 普通分支（132）</span><br><span class="line">  ▼</span><br><span class="line">handlers_[&quot;/&quot;] 命中 → it-&gt;second(body)（144）</span><br><span class="line">  ▼</span><br><span class="line">orchestrator_main.cpp:165 handle_request</span><br><span class="line">  ├─ json::parse(body)                     （167）← 第 1 次解析</span><br><span class="line">  ├─ JsonRpcRequest::from_json(body)       （168）← 第 2 次解析</span><br><span class="line">  ├─ params[&quot;message&quot;].dump() → AgentMessage::from_json （171-172）← 第 3 次</span><br><span class="line">  ├─ save_message(context_id, msg)         写 Redis（188）</span><br><span class="line">  ├─ analyze_intent(user_text)             → 调 Qwen（191）</span><br><span class="line">  ├─ intent==&quot;math&quot; → call_math_agent      （198）见链路 C</span><br><span class="line">  └─ JsonRpcResponse::create_success(...).to_json()（215-216）</span><br><span class="line">  ▼</span><br><span class="line">拼响应头（155-161）→ write（164）→ close（166）</span><br></pre></td></tr></table></figure>
+
+<p><strong>一段几百字节的请求被 parse 三次、dump 一次。</strong> 功能正确、成本翻倍——示例代码直接把”能跑”当成了”够好”。</p>
+<h3 id="链路-B：SSE-流式响应"><a href="#链路-B：SSE-流式响应" class="headerlink" title="链路 B：SSE 流式响应"></a>链路 B：SSE 流式响应</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">客户端 POST，method = &quot;message/stream&quot;</span><br><span class="line">  ▼</span><br><span class="line">handle_client：is_stream_request = true（127）→ stream_handlers_[&quot;/&quot;]（133）</span><br><span class="line">  ▼</span><br><span class="line">先写 SSE 头 + 200（175-183）→ handler(body, lambda)（190）→ orchestrator_main.cpp:232</span><br><span class="line">  ├─ method 相符（238）→ save_message（269）</span><br><span class="line">  ├─ write_callback(stream_start)（272-280）→ write_callback(intent)（283-295）</span><br><span class="line">  ├─ intent==&quot;math&quot; → call_math_agent（301）   ← 同步等 Qwen，客户端只看到两个事件</span><br><span class="line">  ├─ utf8_safe_chunk 按 50 字节切块（309-329）</span><br><span class="line">  ├─ 每块 write_callback(chunk) + sleep 10ms（331-353）</span><br><span class="line">  └─ write_callback(stream_end)（363-371）</span><br><span class="line">  ▼</span><br><span class="line">handler 返回 → close(client_fd)（202）→ 客户端读到 EOF</span><br></pre></td></tr></table></figure>
+
+<p><strong>这里的”流式”是二段式的</strong>：先同步等完整答案（<code>call_math_agent</code> 是一次阻塞的 HTTP + Qwen 调用），再人为切 50 字节一块、每块 <code>sleep 10ms</code> 发出去：</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>真流式？</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>TaskManager::send_message_streaming</code></td>
+<td>否，一次性回调</td>
+</tr>
+<tr>
+<td>orchestrator 业务</td>
+<td><strong>否</strong>，先算完再切块</td>
+</tr>
+<tr>
+<td><code>HttpServer</code> 的 <code>write_callback</code></td>
+<td>是，一次调用一次 <code>write</code></td>
+</tr>
+<tr>
+<td>客户端感知</td>
+<td>像逐字输出，但<strong>首字延迟 &#x3D; 总计算时间</strong></td>
+</tr>
+</tbody></table>
+<p><code>utf8_safe_chunk</code>（309-326）认真处理了 <code>(c &amp; 0xC0) == 0x80</code> 的回退；<strong>同一个仓库的 <code>math_agent_main.cpp:224</code> 没有</strong>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// math_agent_main.cpp:223</span></span><br><span class="line"><span class="type">const</span> <span class="type">size_t</span> chunk_size = <span class="number">50</span>;</span><br><span class="line"><span class="keyword">for</span> (<span class="type">size_t</span> i = <span class="number">0</span>; i &lt; response_text.<span class="built_in">length</span>(); i += chunk_size) &#123;</span><br><span class="line">    std::string chunk = response_text.<span class="built_in">substr</span>(i, chunk_size);   <span class="comment">// 盲切</span></span><br></pre></td></tr></table></figure>
+
+<p>中文答案每 50 字节被劈开一次，<code>chunk</code> 里可能是半个 UTF-8 字符；<code>json chunk_event = &#123;&#123;"content", chunk&#125;&#125;</code> 再 <code>.dump()</code>——<code>nlohmann::json::dump()</code> 默认 strict，**遇非法 UTF-8 抛 <code>type_error.316</code>**（按默认 <code>error_handler_t::strict</code> 推断）。异常被外层 catch 接住 → 发一个 <code>&#123;&quot;error&quot;:&#123;&quot;code&quot;:-32603&#125;&#125;</code> 帧 → 流中途断。同一个功能两处实现分叉，是这套示例最典型的复制粘贴后遗症。</p>
+<h3 id="链路-C：跨-Agent-调用的-HTTP-一跳"><a href="#链路-C：跨-Agent-调用的-HTTP-一跳" class="headerlink" title="链路 C：跨 Agent 调用的 HTTP 一跳"></a>链路 C：跨 Agent 调用的 HTTP 一跳</h3><p>判定 <code>intent == &quot;math&quot;</code> 后**不再走 <code>A2AClient</code>**，用自己那 30 行 <code>SimpleHttpClient</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// orchestrator_main.cpp:440</span></span><br><span class="line">std::string response_body = SimpleHttpClient::<span class="built_in">post</span>(agent_url, request.<span class="built_in">dump</span>());</span><br><span class="line"><span class="keyword">auto</span> response_json = json::<span class="built_in">parse</span>(response_body);           <span class="comment">// ← 空串直接抛</span></span><br><span class="line"><span class="keyword">if</span> (response_json.<span class="built_in">contains</span>(<span class="string">&quot;result&quot;</span>) &amp;&amp;</span><br><span class="line">    response_json[<span class="string">&quot;result&quot;</span>].<span class="built_in">contains</span>(<span class="string">&quot;parts&quot;</span>) &amp;&amp;</span><br><span class="line">    !response_json[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;parts&quot;</span>].<span class="built_in">empty</span>()) &#123;</span><br><span class="line">    <span class="keyword">return</span> response_json[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;parts&quot;</span>][<span class="number">0</span>][<span class="string">&quot;text&quot;</span>].<span class="built_in">get</span>&lt;std::string&gt;();</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">return</span> <span class="string">&quot;无法解析响应&quot;</span>;</span><br></pre></td></tr></table></figure>
+
+<p>请求体手搓（425-437），<code>id</code> 固定写 <code>&quot;1&quot;</code>，不走 <code>A2AClient</code> 的 id 生成器。这一跳是<strong>两次独立网络请求</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">用户 ──HTTP──► Orchestrator:5000 ──HTTP──► MathAgent:5001</span><br><span class="line">                    │                          │</span><br><span class="line">                    │ SimpleHttpClient::post   │ 同一个 http_server.hpp</span><br><span class="line">                    │ （curl，同步阻塞）        │ handle_request → solve_math → Qwen</span><br><span class="line">                    ▼                          ▼</span><br><span class="line">              取 result.parts[0].text      返回 JsonRpcResponse</span><br></pre></td></tr></table></figure>
+
+<p><strong>① <code>SimpleHttpClient::post</code> 从不检查 <code>curl_easy_perform</code> 返回值（63 行）。</strong> 连不上时返回空串，<code>json::parse(&quot;&quot;)</code> 抛异常，被 <code>call_agent_by_tag</code> 的 catch 接住，返回”抱歉，math 服务暂时不可用，使用通用模型回答”（453 行）——<strong>但它没有再调通用模型</strong>，文案与行为不符。</p>
+<p>**② 地址来自注册中心，注册的是 <code>http://localhost:&lt;port&gt;</code>**（<code>orchestrator_main.cpp:626</code>）。curl 补成路径 <code>/</code>，正好命中 math agent 的 <code>handlers_[&quot;/&quot;]</code>。哪天地址带前缀（<code>http://host:5001/a2a</code>）就立刻 404，而 404 的响应体是 <code>&#123;&quot;error&quot;:&quot;Not Found&quot;&#125;</code>，<code>contains(&quot;result&quot;)</code> 为假，最后落到”无法解析响应”。</p>
+<p><strong>③ 这一跳没有超时。</strong> <code>SimpleHttpClient::post</code> 里没有 <code>CURLOPT_TIMEOUT</code>，math agent 一卡，orchestrator 的一个连接线程就永久卡住（它也是每连接一线程）——级联阻塞。</p>
+<hr>
+<h2 id="十、已知问题：按严重程度排"><a href="#十、已知问题：按严重程度排" class="headerlink" title="十、已知问题：按严重程度排"></a>十、已知问题：按严重程度排</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>问题</th>
+<th>位置</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><strong>不处理 <code>SIGPIPE</code></strong></td>
+<td>全文无 <code>signal</code>&#x2F;<code>MSG_NOSIGNAL</code></td>
+<td>客户端断开后 <code>write</code> 触发信号，<strong>进程直接死</strong>，SSE 场景必现</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong><code>read</code> 一次，不解析 <code>Content-Length</code></strong></td>
+<td>101-121</td>
+<td>body &gt; 8191 或分批到达即截断，报错却指向 JSON 层</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong><code>write</code> 一次且忽略返回值</strong></td>
+<td>164、193</td>
+<td>短写 → 长度与实际不符 → 客户端挂到超时</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>原因短语写死 <code>&quot;OK&quot;</code></strong></td>
+<td>156</td>
+<td><code>404 OK</code> &#x2F; <code>500 OK</code>，日志匹配规则全乱</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>body 子串判流式</strong></td>
+<td>127</td>
+<td>文本含 <code>message/stream</code> → 普通请求被当流式，收 200+错误帧</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong><code>stop()</code> 只置 bool</strong></td>
+<td>95-97</td>
+<td>停机路径不存在；析构时连接线程仍用已释放的 <code>this</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong><code>running_</code> 非原子</strong></td>
+<td>206</td>
+<td>跨线程数据竞争（UB）</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong><code>accept</code> 失败不判 <code>errno</code></strong></td>
+<td>82-84</td>
+<td>fd 耗尽时 100% CPU 空转，无日志</td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>每连接 <code>detach</code> 一线程</strong></td>
+<td>87-89</td>
+<td>并发 &#x3D; 线程数 × 8MB 栈；无法 join，无背压</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>异常体拼字符串进 JSON</strong></td>
+<td>147、198</td>
+<td><code>e.what()</code> 含引号即非法 JSON</td>
+</tr>
+<tr>
+<td>11</td>
+<td><strong>路由不看方法</strong></td>
+<td>114、141</td>
+<td><code>OPTIONS</code>&#x2F;<code>GET</code> 全打进业务，预检拿不到 CORS 头</td>
+</tr>
+<tr>
+<td>12</td>
+<td><strong><code>INADDR_ANY</code> + 零鉴权</strong></td>
+<td>60</td>
+<td>局域网内可触发 Qwen 计费调用</td>
+</tr>
+<tr>
+<td>13</td>
+<td><strong>SSE 缺 <code>event:</code>&#x2F;<code>retry:</code>&#x2F;<code>id:</code>&#x2F;心跳</strong></td>
+<td>175-192</td>
+<td>代理掐连接；断线整段重放；无结束语义</td>
+</tr>
+<tr>
+<td>14</td>
+<td><strong><code>keep-alive</code> 与”靠 close 分帧”矛盾</strong></td>
+<td>178</td>
+<td>严格客户端复用已关闭连接，偶发失败</td>
+</tr>
+<tr>
+<td>15</td>
+<td><strong><code>written &gt; 0</code> 当成功 &#x2F; 闭包捕获裸 fd</strong></td>
+<td>190-194</td>
+<td>短写被当成功；异步保存回调会写进别人的连接</td>
+</tr>
+<tr>
+<td>16</td>
+<td><strong>缺 <code>&lt;stdexcept&gt;</code></strong></td>
+<td>50、65、71</td>
+<td>靠传递包含，换标准库实现可能编不过</td>
+</tr>
+<tr>
+<td>17</td>
+<td><strong><code>start()</code> 抛异常在 <code>std::thread</code> 里无人接</strong></td>
+<td><code>orchestrator_main.cpp:141</code></td>
+<td>bind 失败 → 未捕获异常 → <code>std::terminate</code></td>
+</tr>
+<tr>
+<td>18</td>
+<td><strong><code>HttpServer</code> 是栈对象却被另一线程长期引用</strong></td>
+<td><code>orchestrator_main.cpp:120</code></td>
+<td>异常展开 → 悬空 <code>this</code> + joinable 线程析构 → <code>terminate</code></td>
+</tr>
+<tr>
+<td>19</td>
+<td><strong><code>sleep_for(1s)</code> 冒充”已就绪”</strong></td>
+<td><code>orchestrator_main.cpp:146</code></td>
+<td>端口未 listen 就注册，别的 Agent 立刻调 → <code>connection refused</code></td>
+</tr>
+</tbody></table>
+<p>另两件”看着像 bug、其实是没写”的：没有 chunked 解码（客户端发 <code>Transfer-Encoding: chunked</code> 时 body 全是长度行，必解析失败）；没有 <code>Host</code> 校验与 HTTP&#x2F;1.0 分支——不算错，但说明它只能当内部演示服务。</p>
+<hr>
+<h2 id="索引"><a href="#索引" class="headerlink" title="索引"></a>索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>http_server.hpp:19</code></td>
+<td><code>class HttpServer</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:21-23</code></td>
+<td><code>RequestHandler</code> &#x2F; <code>StreamHandler</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:25-29</code></td>
+<td>构造 &#x2F; 析构（析构只调 <code>stop()</code>）</td>
+</tr>
+<tr>
+<td><code>http_server.hpp:31-42</code></td>
+<td><code>register_handler</code> &#x2F; <code>register_stream_handler</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:44-93</code></td>
+<td><code>start()</code>：socket → bind → listen(10) → accept 循环</td>
+</tr>
+<tr>
+<td><code>http_server.hpp:55</code>、<code>60</code></td>
+<td><code>SO_REUSEADDR</code> &#x2F; <code>INADDR_ANY</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:77-90</code></td>
+<td><code>while (running_)</code> + <code>detach</code> 线程；82-84 的 <code>accept</code> 失败只 <code>continue</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:95-97</code></td>
+<td><code>stop()</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:100-167</code></td>
+<td><code>handle_client()</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:101-102</code></td>
+<td>8192 缓冲、单次 <code>read</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:112-121</code></td>
+<td><code>istringstream</code> 取首行 + <code>find(&quot;\r\n\r\n&quot;)</code> 切 body</td>
+</tr>
+<tr>
+<td><code>http_server.hpp:124-135</code></td>
+<td>body 子串判流式 → 流式分支优先</td>
+</tr>
+<tr>
+<td><code>http_server.hpp:141-152</code></td>
+<td>普通 handler + 404&#x2F;500</td>
+</tr>
+<tr>
+<td><code>http_server.hpp:155-164</code></td>
+<td>响应头 4 行 + 单次 <code>write</code> + <code>close</code></td>
+</tr>
+<tr>
+<td><code>http_server.hpp:172-203</code></td>
+<td><code>handle_stream_request()</code>（含 190-195 的 <code>write_callback</code>）</td>
+</tr>
+<tr>
+<td><code>http_server.hpp:205-208</code></td>
+<td>四个成员</td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:41-69</code></td>
+<td><code>SimpleHttpClient</code>（不看返回值、无超时）</td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:118-162</code></td>
+<td><code>start(int port)</code>：123-136 注册三个 handler、141-146 后台线程 + 1s 假同步</td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:155-161</code></td>
+<td>注册到注册中心 + <code>join</code></td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:165-225</code></td>
+<td><code>handle_request()</code>（三次解析）</td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:232-387</code></td>
+<td><code>handle_stream_request()</code>（四类事件）</td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:309-326</code></td>
+<td><code>utf8_safe_chunk</code></td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:346-352</code></td>
+<td>写入失败检查 + <code>sleep 10ms</code></td>
+</tr>
+<tr>
+<td><code>orchestrator_main.cpp:415-455</code></td>
+<td><code>call_agent_by_tag</code></td>
+</tr>
+<tr>
+<td><code>math_agent_main.cpp:80-119</code></td>
+<td><code>start(int port)</code></td>
+</tr>
+<tr>
+<td><code>math_agent_main.cpp:224-241</code></td>
+<td><strong>无 UTF-8 保护</strong>的 50 字节盲切</td>
+</tr>
+<tr>
+<td><code>registry_server_main.cpp:39-68</code></td>
+<td>注册中心复用同一个 <code>HttpServer</code></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>一句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">一个 A2A 请求到达 = accept 一个新线程 + read 一次（8191 字节封顶）</span><br><span class="line">                  + 按 path 精确匹配 handler + body 子串猜是不是流式</span><br><span class="line">                  + 单次 write（状态行永远 200 OK） + close</span><br></pre></td></tr></table></figure>
+
+<p>它的价值不在”能收 HTTP”，而在<strong>把 A2A 服务端的最小骨架摊开了</strong>：<code>RequestHandler</code> 与 <code>StreamHandler</code> 两种回调形态，正好对应 <code>message/send</code> 与 <code>message/stream</code> 两种语义。看懂这两个签名，就懂了 A2A 服务端要提供什么。</p>
+<p>它的问题一条都不隐蔽，全集中在”HTTP 规范里必须做、看起来可以省”的地方：<code>Content-Length</code>、部分写、<code>SIGPIPE</code>、<code>shutdown</code>、原因短语。换任何成熟库这五件事都是免费的——所以真上线第一件事是把它换掉，留在仓库里的意义是教材。</p>
+<p>最该记住的一句：**<code>write</code> 返回值不看、<code>SIGPIPE</code> 不接，在长连接场景里等价于”客户端一断线，服务端就自杀”。**</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/a2a/12-http-server/">http://example.com/a2a/12-http-server/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/A2A/">A2A</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/a2a/13-registry/" title="A2A：注册中心与发现"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">A2A：注册中心与发现</div></div><div class="info-2"><div class="info-item-1">AgentRegistry &#x2F; RegistryClient 的职责可以压成一句话：让”我知道要找一个 math Agent”变成”我拿到了它的 </div></div></div></a><a class="pagination-related" href="/a2a/11-task-manager/" title="A2A：TaskManager"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">A2A：TaskManager</div></div><div class="info-2"><div class="info-item-1">TaskManager 是个壳：自己不解析 HTTP、不开线程、不算业务；它只做两件事——把任务生命周期动作转发给 ITaskStore，在动作前后按顺序敲响用户登记的回调。  ① 结构用 PIMPL：头文件里只有 class Impl; std::unique_ptr&lt;Impl&gt; impl_;，实现细节全在 .cpp。 ② 五个回调全是 std::function，不设队列、不建线程。谁调 send_message，业务就在谁的线程里跑。 ③ 六个任务入口各自独立，send_message 不会自动 create_task，return_artifact 不会自动写 Completed，update_status 里有个 msg_text 从头到尾没被赋过值。   一、PIMPL：头文件里为什么只有一个指针1234// include/a2a/server/task_manager.hpp:152private:    class Impl;    std::unique_ptr&lt;Impl&gt; impl_;  12345678910111213141516...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/a2a/06-agent-card/" title="A2A：AgentCard"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：AgentCard</div></div><div class="info-2"><div class="info-item-1">AgentCard 的职责可以压成一句话：把”我是谁、我在哪、我会什么”打包成一段 JSON 字符串，顺便能从对方给的字符串里抠回几个字段。 它自己不做发现、不发请求，只做三件事： 123① 声明：能力标志 + 技能列表 + 接口 URL       → AgentCapabilities / AgentSkill / AgentProvider② 输出：按固定字段顺序拼成 JSON 文本         → AgentCard::to_json③ 恢复：用 find + 括号计数从文本抠字段       → AgentCard::from_json  围绕这三件事，它有 四个类型、一个手写序列化器、一套链式构建 API。理解 AgentCard 就是理解这三样东西怎么互相咬合。  一、它在整个 A2A 里的位置1234567891011      你的服务端                           对方客户端┌───────────────────┐              ┌────────────────────┐│  AgentCard::create│  ...</div></div></div></a><a class="pagination-related" href="/a2a/05-agent-message/" title="A2A：AgentMessage"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：AgentMessage</div></div><div class="info-2"><div class="info-item-1">AgentMessage 的职责可以压成一句话：把”谁说的、跟哪次对话有关、要传哪几块内容”打包成一个可复制、可序列化的值对象。 123① 持有   messageId + role + 可选 contextId/taskId + 一组 Part② 拷贝   unique_ptr 不可复制，所以手写 clone，让消息能按值进参数和历史③ 编解码 to_json 拼字符串，from_json 用 find 切字段，两边都不是真解析器  Part 只管内容怎么编码，它管这条消息是谁、属于哪个任务、属于哪段上下文。所以核心是两件事：一个独占所有权的容器为什么必须手写拷贝语义，手写编解码的对称性边界在哪。  一、它在整个项目里的位置123456789101112131415   AgentTask                     MessageSendParams      │ vector&lt;AgentMessage&gt;           │ AgentMessage message_      ▼                               ▼┌─...</div></div></div></a><a class="pagination-related" href="/a2a/02-jsonrpc/" title="A2A：JSON-RPC 请求与响应"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：JSON-RPC 请求与响应</div></div><div class="info-2"><div class="info-item-1">JsonRpcRequest &#x2F; JsonRpcResponse 的职责可以压成一句话：给业务数据套一层”协议信封”，再原样拆开。 它们只做三件事： 123① 加壳：payload → &#123;jsonrpc, id, method, params&#125; / &#123;jsonrpc, id, result | error&#125;② 拆壳：文本 → 结构体字段（同时把 params/result 存回字符串）③ 兜错：任何 json 异常都翻译成 A2AException  **两个类都是”傻瓜信封”**：不知道 message/send 是什么意思，不知道 result 里装的是 Task 还是 Message。它们只保证”信封的形状对”。  一、它们在链路里的位置12345678910111213141516171819202122MessageSendParams（业务数据）     │ params.to_json()  → 一段 JSON 文本     ▼┌─────────────────────────┐│   JsonRpcRequest...</div></div></div></a><a class="pagination-related" href="/a2a/00-overview/" title="A2A：一次请求贯穿各模块"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：一次请求贯穿各模块</div></div><div class="info-2"><div class="info-item-1">A2A 的一次 message/send，要穿过 6 站。每一站只做一件事，且只能看到自己手里的东西： 123456① 构造   Part → Message → Params           （模型层，不知道网络）② 封装   Params → JSON-RPC 信封            （协议层，不知道地址）③ 传输   HttpClient → libcurl → HTTP       （传输层，不懂业务）④ 解析   服务端 handler → Params           （业务粘合层）⑤ 调度   TaskManager → 业务回调 → 存储     （任务层）⑥ 回程   逐层解包，还原成 Task / Message   （客户端的反向过程）  理解这篇文章的关键，是不要把它们画成一条”自动异步”的箭头。这里全是同步阻塞调用：CURL 的 perform 不返回，调用栈就停在那里；业务回调返回之前，HTTP 连接线程一直被占着。  一、全链路图1234567891011121314151617181920212223242526272829303132...</div></div></div></a><a class="pagination-related" href="/a2a/" title="A2A 技术文档导读"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A 技术文档导读</div></div><div class="info-2"><div class="info-item-1">这套文档的组织方式可以压成一句话：沿着”一个请求在项目里的运行路径”读，而不是按目录罗列文件。 理由很实际——A2A 的代码分成两层，只看目录看不出谁调用谁： 12a2a/                     库：模型 + JSON-RPC + HTTP 客户端 + TaskManager + TaskStore-agent-communication/    示例：HTTP 服务器 + 注册中心 + Redis + Qwen + 编排逻辑  两者不在一个 CMake 目标里，也不共享依赖（库只要 CURL，示例还要 gRPC&#x2F;hiredis）。所以文档也按这两条线分，而不是混在一起讲。  一、先分清两条主线   主线 源码位置 提供什么 文档    协议库 a2a/ 数据模型、JSON-RPC 信封、HTTP 客户端、任务管理、存储接口 01–11   示例应用 -agent-communication/examples/、orchestrator/、registry/ HTTP 服务器、注册中心、Redis、Qwen、编排 12–15   构建 各处 CMake...</div></div></div></a><a class="pagination-related" href="/a2a/16-cmake/" title="A2A：CMake 构建"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：CMake 构建</div></div><div class="info-2"><div class="info-item-1">A2A 工程的构建可以压成一句话：三层拼装——根工程选语言与依赖，a2a 库编自己的 15 个 .cpp，examples 再把库、Redis、MCP 拼成可执行文件。 三层各自只关心一件事： 123① 根工程        决定 C++ 标准、发现 gRPC/protobuf/jsoncpp/GTest、串起 12 个子目录② a2a 库        把 15 个 cpp 编成 liba2a.a，并声明&quot;用我的人要用 CURL 和 Threads&quot;③ examples      把 liba2a + hiredis + MCP + proto 组合成 4 个可执行程序  读构建脚本最容易犯的错，是把命令当清单背。真正该问的是**”谁需要谁”**：配置成功、库编成功、示例链接成功，是三个不同的里程碑。  一、三个时刻和所有 CMake 工程一样，要区分清楚每个动作发生在哪一时段：    时刻 谁在跑 发生什么 本工程里的例子    配置期 CMake 找依赖、登记目标、生成头文件 find_package(CURL)、pkg_check_modules(GR...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E9%A1%B9%E7%9B%AE%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE%EF%BC%9A%E5%BA%93%E5%8F%AA%E7%BB%99%E4%BA%86%E2%80%9D%E5%8D%8F%E8%AE%AE%E2%80%9D%EF%BC%8C%E6%B2%A1%E7%BB%99%E2%80%9D%E6%9C%8D%E5%8A%A1%E5%99%A8%E2%80%9D"><span class="toc-number">1.</span> <span class="toc-text">一、它在项目里的位置：库只给了”协议”，没给”服务器”</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E7%B1%BB%E7%9A%84%E5%85%A8%E9%83%A8%E5%AE%B6%E5%BD%93%EF%BC%9A%E4%B8%A4%E4%B8%AA-map%E3%80%81%E4%B8%80%E4%B8%AA-int%E3%80%81%E4%B8%80%E4%B8%AA-bool"><span class="toc-number">2.</span> <span class="toc-text">二、类的全部家当：两个 map、一个 int、一个 bool</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81start-%EF%BC%9A%E4%B8%83%E6%AD%A5%E8%B5%B0%E5%88%B0-accept-%E6%AD%BB%E5%BE%AA%E7%8E%AF"><span class="toc-number">3.</span> <span class="toc-text">三、start()：七步走到 accept 死循环</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81handle-client-%EF%BC%9A%E4%B8%80%E6%AC%A1-read-%E5%AE%9A%E7%94%9F%E6%AD%BB"><span class="toc-number">4.</span> <span class="toc-text">四、handle_client()：一次 read 定生死</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E8%B7%AF%E7%94%B1%EF%BC%9A%E5%8F%AA%E7%9C%8B-path%EF%BC%8C%E4%B8%8D%E7%9C%8B%E6%96%B9%E6%B3%95"><span class="toc-number">5.</span> <span class="toc-text">五、路由：只看 path，不看方法</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E5%93%8D%E5%BA%94%E6%9E%84%E9%80%A0%EF%BC%9A%E7%8A%B6%E6%80%81%E8%A1%8C%E6%B0%B8%E8%BF%9C%E5%86%99-200-OK"><span class="toc-number">6.</span> <span class="toc-text">六、响应构造：状态行永远写 200 OK</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88-404-OK-%E6%98%AF%E7%9C%9F%E9%97%AE%E9%A2%98"><span class="toc-number">6.1.</span> <span class="toc-text">为什么 404 OK 是真问题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#write-%E5%8F%AA%E8%B0%83%E4%B8%80%E6%AC%A1%EF%BC%8C%E8%BF%94%E5%9B%9E%E5%80%BC%E6%B2%A1%E4%BA%BA%E7%9C%8B"><span class="toc-number">6.2.</span> <span class="toc-text">write 只调一次，返回值没人看</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BC%82%E5%B8%B8%E4%BD%93%E6%98%AF%E6%8B%BC%E5%87%BA%E6%9D%A5%E7%9A%84"><span class="toc-number">6.3.</span> <span class="toc-text">异常体是拼出来的</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81handle-stream-request-%EF%BC%9ASSE-%E5%8F%AA%E6%9C%89-data-%E4%B8%80%E8%A1%8C"><span class="toc-number">7.</span> <span class="toc-text">七、handle_stream_request()：SSE 只有 data: 一行</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#Connection-keep-alive-%E6%98%AF%E4%B8%AA%E8%B0%8E"><span class="toc-number">7.1.</span> <span class="toc-text">Connection: keep-alive 是个谎</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#write-callback-%E7%9A%84%E8%BF%94%E5%9B%9E%E5%80%BC%E8%AF%AD%E4%B9%89%E6%98%AF%E9%94%99%E7%9A%84"><span class="toc-number">7.2.</span> <span class="toc-text">write_callback 的返回值语义是错的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%9E%E8%B0%83%E6%8D%95%E8%8E%B7%E8%A3%B8-fd%EF%BC%8C%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%E8%A2%AB%E7%BB%91%E6%AD%BB"><span class="toc-number">7.3.</span> <span class="toc-text">回调捕获裸 fd，生命周期被绑死</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81stop-%EF%BC%9A%E7%BD%AE%E6%A0%87%E5%BF%97%E4%B8%8D%E7%AD%89%E4%BA%8E%E5%81%9C%E6%9C%8D%E5%8A%A1"><span class="toc-number">8.</span> <span class="toc-text">八、stop()：置标志不等于停服务</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">9.</span> <span class="toc-text">九、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-A%EF%BC%9A%E4%B8%80%E6%AC%A1%E6%99%AE%E9%80%9A-message-send"><span class="toc-number">9.1.</span> <span class="toc-text">链路 A：一次普通 message&#x2F;send</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-B%EF%BC%9ASSE-%E6%B5%81%E5%BC%8F%E5%93%8D%E5%BA%94"><span class="toc-number">9.2.</span> <span class="toc-text">链路 B：SSE 流式响应</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-C%EF%BC%9A%E8%B7%A8-Agent-%E8%B0%83%E7%94%A8%E7%9A%84-HTTP-%E4%B8%80%E8%B7%B3"><span class="toc-number">9.3.</span> <span class="toc-text">链路 C：跨 Agent 调用的 HTTP 一跳</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98%EF%BC%9A%E6%8C%89%E4%B8%A5%E9%87%8D%E7%A8%8B%E5%BA%A6%E6%8E%92"><span class="toc-number">10.</span> <span class="toc-text">十、已知问题：按严重程度排</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%B4%A2%E5%BC%95"><span class="toc-number">11.</span> <span class="toc-text">索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">12.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

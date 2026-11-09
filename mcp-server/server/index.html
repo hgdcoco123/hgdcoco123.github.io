@@ -1,0 +1,1025 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>Server 技术文档 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="Server 的职责可以压成一句话：把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。 它自己不做业务，只做三件事： 123① 查表：这个 method 归谁回答          → functionMap（22 项）② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop③ 收发：和对面的传输层交换字符串">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Server 技术文档">
+<meta property="og:url" content="http://example.com/mcp-server/server/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="Server 的职责可以压成一句话：把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。 它自己不做业务，只做三件事： 123① 查表：这个 method 归谁回答          → functionMap（22 项）② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop③ 收发：和对面的传输层交换字符串">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:03:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.948Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="源码分析">
+<meta property="article:tag" content="MCP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "Server 技术文档",
+  "url": "http://example.com/mcp-server/server/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:03:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.948Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/mcp-server/server/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'Server 技术文档',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">Server 技术文档</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">Server 技术文档</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:03:00.000Z" title="Created 2026-11-09 09:03:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.948Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/MCP-Server/">MCP Server</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>Server</code> 的职责可以压成一句话：<strong>把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。</strong></p>
+<p>它自己不做业务，只做三件事：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">① 查表：这个 method 归谁回答          → functionMap（22 项）</span><br><span class="line">② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop</span><br><span class="line">③ 收发：和对面的传输层交换字符串       → transport_（ITransport）</span><br></pre></td></tr></table></figure>
+
+<p>全文按<strong>函数</strong>组织：先看成员地图和线程模型，然后把 <code>Server.cpp</code> 的 30 个函数逐个讲一遍——每个函数回答四个问题：<strong>谁调它、它读什么、它写什么、哪里会坏</strong>。</p>
+<hr>
+<h2 id="一、它在整个项目里的位置"><a href="#一、它在整个项目里的位置" class="headerlink" title="一、它在整个项目里的位置"></a>一、它在整个项目里的位置</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line">                     main.cpp</span><br><span class="line">                        │  OverrideCallback × 6</span><br><span class="line">                        ▼</span><br><span class="line">┌───────────────────────────────────────────────┐</span><br><span class="line">│                   Server                      │</span><br><span class="line">│                                               │</span><br><span class="line">│  functionMap ──────────────┐                  │</span><br><span class="line">│   ├ initialize             │  查表            │</span><br><span class="line">│   ├ tools/list  ← 被覆盖   │                  │</span><br><span class="line">│   ├ tools/call  ← 被覆盖   │                  │</span><br><span class="line">│   └ ...共 22 项            ▼                  │</span><br><span class="line">│                     HandleRequest             │</span><br><span class="line">│                           │                   │</span><br><span class="line">│  transport_ ◄─────────────┼──► Read / Write   │</span><br><span class="line">│                           │                   │</span><br><span class="line">│  notification_queue_ ──► WriterLoop ──► Write │</span><br><span class="line">└───────────────────────────────────────────────┘</span><br><span class="line">                        │</span><br><span class="line">                        ▼</span><br><span class="line">               Stdio / SSE / HttpStream</span><br></pre></td></tr></table></figure>
+
+<p>Server 只认 <code>ITransport</code> 的九个虚函数，<strong>不知道对面是终端、SSE 还是 HTTP 流</strong>。</p>
+<hr>
+<h2 id="二、成员地图：13-个成员的职责"><a href="#二、成员地图：13-个成员的职责" class="headerlink" title="二、成员地图：13 个成员的职责"></a>二、成员地图：13 个成员的职责</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">Server</span> &#123;</span><br><span class="line">    std::unordered_map&lt;std::string, std::function&lt;json(<span class="type">const</span> json&amp;)&gt;&gt; functionMap;  <span class="comment">// ①</span></span><br><span class="line">    std::atomic&lt;<span class="type">bool</span>&gt; isStopping_&#123;<span class="literal">false</span>&#125;;        <span class="comment">// ②</span></span><br><span class="line">    std::atomic&lt;<span class="type">bool</span>&gt; isSyncCleaned_&#123;<span class="literal">false</span>&#125;;     <span class="comment">// ③</span></span><br><span class="line">    std::atomic&lt;<span class="type">bool</span>&gt; isAsyncCleaned_&#123;<span class="literal">false</span>&#125;;    <span class="comment">// ④</span></span><br><span class="line">    <span class="type">int</span> verboseLevel_ = <span class="number">0</span>;                       <span class="comment">// ⑤</span></span><br><span class="line">    <span class="type">int</span> parserErrors_ = <span class="number">0</span>;                       <span class="comment">// ⑥</span></span><br><span class="line">    std::string name_ = <span class="string">&quot;mcp-server&quot;</span>;            <span class="comment">// ⑦</span></span><br><span class="line"></span><br><span class="line">    std::shared_ptr&lt;ITransport&gt; transport_;      <span class="comment">// ⑧</span></span><br><span class="line">    std::queue&lt;std::string&gt; notification_queue_;<span class="comment">// ⑨</span></span><br><span class="line">    std::mutex output_mutex_;                    <span class="comment">// ⑩</span></span><br><span class="line">    std::condition_variable queue_cv_;           <span class="comment">// ⑪</span></span><br><span class="line">    std::thread writer_thread_;                  <span class="comment">// ⑫</span></span><br><span class="line">    std::atomic&lt;<span class="type">bool</span>&gt; writer_running_&#123;<span class="literal">false</span>&#125;;</span><br><span class="line"></span><br><span class="line">    std::thread reader_thread_;                  <span class="comment">// ⑬</span></span><br><span class="line">    std::atomic&lt;<span class="type">bool</span>&gt; reader_running_&#123;<span class="literal">false</span>&#125;;</span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>成员</th>
+<th>谁写</th>
+<th>谁读</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><code>functionMap</code></td>
+<td>构造函数、<code>OverrideCallback</code></td>
+<td><code>HandleRequest</code></td>
+<td>方法名 → 处理函数</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>isStopping_</code></td>
+<td><code>Connect</code>、<code>RequestStop</code>、<code>Stop</code>、读循环</td>
+<td>所有 <code>while</code> 条件、<code>SendNotification</code></td>
+<td>全局停止信号</td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>isSyncCleaned_</code></td>
+<td><code>Stop</code></td>
+<td><code>Stop</code></td>
+<td>同步清理只跑一次</td>
+</tr>
+<tr>
+<td>④</td>
+<td><code>isAsyncCleaned_</code></td>
+<td><code>StopAsync</code></td>
+<td><code>StopAsync</code></td>
+<td>异步清理只跑一次</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td><code>verboseLevel_</code></td>
+<td><code>VerboseLevel()</code></td>
+<td><code>HandleRequest</code></td>
+<td><code>==1</code> 时打印完整请求&#x2F;响应</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><code>parserErrors_</code></td>
+<td><code>Connect</code> 的 catch</td>
+<td><code>Connect</code> 的 catch</td>
+<td>连续解析失败计数</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td><code>name_</code></td>
+<td><code>Name()</code></td>
+<td><code>InitializeCmd</code></td>
+<td><code>serverInfo.name</code></td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><code>transport_</code></td>
+<td><code>Connect</code> &#x2F; <code>Stop</code></td>
+<td>所有读写</td>
+<td>唯一的多态点</td>
+</tr>
+<tr>
+<td>⑨</td>
+<td><code>notification_queue_</code></td>
+<td><code>SendNotification</code></td>
+<td><code>WriterLoop</code></td>
+<td>待发通知</td>
+</tr>
+<tr>
+<td>⑩</td>
+<td><code>output_mutex_</code></td>
+<td>—</td>
+<td>响应写、通知入队&#x2F;出队写</td>
+<td>保护 ⑨ 与 ⑧ 的写</td>
+</tr>
+<tr>
+<td>⑪</td>
+<td><code>queue_cv_</code></td>
+<td><code>SendNotification</code>、<code>Stop</code></td>
+<td><code>WriterLoop</code></td>
+<td>唤醒写线程</td>
+</tr>
+<tr>
+<td>⑫</td>
+<td><code>writer_thread_</code> &#x2F; <code>writer_running_</code></td>
+<td><code>Connect</code> &#x2F; <code>Stop</code></td>
+<td><code>WriterLoop</code></td>
+<td>通知线程</td>
+</tr>
+<tr>
+<td>⑬</td>
+<td><code>reader_thread_</code> &#x2F; <code>reader_running_</code></td>
+<td><code>ConnectAsync</code> &#x2F; <code>StopAsync</code></td>
+<td>异步读线程</td>
+<td>仅 <code>ConnectAsync</code> 用</td>
+</tr>
+</tbody></table>
+<p><strong>三处细节：</strong></p>
+<ol>
+<li>所有 <code>is*</code> &#x2F; <code>writer_running_</code> &#x2F; <code>reader_running_</code> 都是 <code>std::atomic&lt;bool&gt;</code>，其余不是。<strong>原子只保证单个变量的读写不撕裂，不会自动保护别的成员。</strong></li>
+<li><code>output_mutex_</code> 的注释写着 “protect both queue and transport writes”——队列和写真的共用这一把。</li>
+<li><code>parserErrors_</code> 是普通 <code>int</code>，只在读循环里用，不跨线程。</li>
+</ol>
+<hr>
+<h2 id="三、线程模型"><a href="#三、线程模型" class="headerlink" title="三、线程模型"></a>三、线程模型</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">主线程（调用 Connect 的那个）</span><br><span class="line">  while (!isStopping_) &#123;</span><br><span class="line">      transport_-&gt;Read()          ← 阻塞，整程序的主节拍</span><br><span class="line">      ...  HandleRequest  ...</span><br><span class="line">      transport_-&gt;Write(response) ← 持 output_mutex_</span><br><span class="line">  &#125;</span><br><span class="line"></span><br><span class="line">WriterLoop（Connect 里创建）</span><br><span class="line">  while (writer_running_) &#123;</span><br><span class="line">      queue_cv_.wait(...)         ← 等通知</span><br><span class="line">      transport_-&gt;Write(notification)  ← 持 output_mutex_ 入队、锁外写？</span><br><span class="line">  &#125;</span><br><span class="line"></span><br><span class="line">（可选）reader 线程（ConnectAsync 创建）</span><br><span class="line">  另一个循环，用 ReadAsync + future.get()</span><br></pre></td></tr></table></figure>
+
+<p>三个线程的接触点只有两处：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">output_mutex_  ← 两个线程都可能写 transport</span><br><span class="line">queue_cv_      ← 一个入队、一个等待</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="四、构造函数与析构"><a href="#四、构造函数与析构" class="headerlink" title="四、构造函数与析构"></a>四、构造函数与析构</h2><h3 id="4-1-Server-Server-（Server-cpp-8）"><a href="#4-1-Server-Server-（Server-cpp-8）" class="headerlink" title="4.1 Server::Server()（Server.cpp:8）"></a>4.1 <code>Server::Server()</code>（Server.cpp:8）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">Server::<span class="built_in">Server</span>() &#123;</span><br><span class="line">    functionMap = &#123;</span><br><span class="line">        &#123;<span class="string">&quot;initialize&quot;</span>,                            [<span class="keyword">this</span>](<span class="type">const</span> json&amp; req) &#123; <span class="keyword">return</span> <span class="keyword">this</span>-&gt;<span class="built_in">InitializeCmd</span>(req); &#125;&#125;,</span><br><span class="line">        &#123;<span class="string">&quot;ping&quot;</span>,                                  ...&#125;,</span><br><span class="line">        ...</span><br><span class="line">    &#125;;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>做的唯一一件事：把 22 个方法名和成员函数绑起来。</strong> 22 项按性质可分四档：</p>
+<table>
+<thead>
+<tr>
+<th>档位</th>
+<th>数量</th>
+<th>方法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>真实现</td>
+<td>5</td>
+<td><code>initialize</code> <code>ping</code> <code>tools/list</code> <code>tools/call</code> <code>prompts/list</code></td>
+</tr>
+<tr>
+<td>空壳返回空数组</td>
+<td>1</td>
+<td><code>resources/list</code></td>
+</tr>
+<tr>
+<td>半空壳（返回空 json）</td>
+<td>1</td>
+<td><code>resources/read</code></td>
+</tr>
+<tr>
+<td>未实现（-32601）</td>
+<td>6</td>
+<td><code>resources/subscribe</code> <code>resources/unsubscribe</code> <code>prompts/get</code> <code>logging/setLevel</code> <code>completion/complete</code> <code>roots/list</code></td>
+</tr>
+<tr>
+<td>只吞不回（nullptr）</td>
+<td>9</td>
+<td>全部 <code>notifications/*</code></td>
+</tr>
+</tbody></table>
+<p><strong>为什么要有默认实现</strong>：<code>main</code> 只能”覆盖”表里已有的项——<code>OverrideCallback</code> 查不到 key 就返回 false。所以 Server 单独拿出来也必须能回答 <code>initialize</code> 和 <code>ping</code>，否则连握手都完成不了。</p>
+<h3 id="4-2-Server-Server-（Server-cpp-35）"><a href="#4-2-Server-Server-（Server-cpp-35）" class="headerlink" title="4.2 Server::~Server()（Server.cpp:35）"></a>4.2 <code>Server::~Server()</code>（Server.cpp:35）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Server::~<span class="built_in">Server</span>() &#123; <span class="built_in">Stop</span>(); &#125;</span><br></pre></td></tr></table></figure>
+
+<p>只有一行，但很关键：<strong>它给”忘记调 Stop”兜底</strong>。<code>Stop()</code> 内部有 <code>isSyncCleaned_.exchange(true)</code> 保护，所以先手动调过 <code>Stop()</code> 再析构，不会重复清理。</p>
+<p>风险在于：析构发生在 <code>main</code> 返回后的静态对象销毁阶段时，<code>LOG</code> 用的 aixlog 单例可能已经销毁——日志可能崩。本项目里 <code>server</code> 是 <code>main</code> 里的 <code>shared_ptr</code>，析构早于静态销毁，暂时安全。</p>
+<hr>
+<h2 id="五、WriterLoop（Server-cpp-39）"><a href="#五、WriterLoop（Server-cpp-39）" class="headerlink" title="五、WriterLoop（Server.cpp:39）"></a>五、<code>WriterLoop</code>（Server.cpp:39）</h2><p><strong>谁调它</strong>：<code>Connect</code> &#x2F; <code>ConnectAsync</code> 里 <code>std::thread(&amp;Server::WriterLoop, this)</code>。<br><strong>它读</strong>：<code>notification_queue_</code>、<code>writer_running_</code>、<code>transport_</code>。<br><strong>它写</strong>：<code>transport_-&gt;Write(...)</code>。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">Server::WriterLoop</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Writer thread started&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">    <span class="keyword">while</span> (writer_running_.<span class="built_in">load</span>()) &#123;</span><br><span class="line">        std::string notification_to_send;</span><br><span class="line">        &#123;</span><br><span class="line">            <span class="function">std::unique_lock&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(output_mutex_)</span></span>;</span><br><span class="line">            queue_cv_.<span class="built_in">wait</span>(lock, [<span class="keyword">this</span>]() &#123;</span><br><span class="line">                <span class="keyword">return</span> !notification_queue_.<span class="built_in">empty</span>() || !writer_running_.<span class="built_in">load</span>();</span><br><span class="line">            &#125;);</span><br><span class="line"></span><br><span class="line">            <span class="keyword">if</span> (!writer_running_.<span class="built_in">load</span>() &amp;&amp; notification_queue_.<span class="built_in">empty</span>()) <span class="keyword">break</span>;</span><br><span class="line"></span><br><span class="line">            <span class="keyword">if</span> (!notification_queue_.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">                notification_to_send = std::<span class="built_in">move</span>(notification_queue_.<span class="built_in">front</span>());</span><br><span class="line">                notification_queue_.<span class="built_in">pop</span>();</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (!notification_to_send.<span class="built_in">empty</span>() &amp;&amp; transport_) &#123;</span><br><span class="line">            <span class="keyword">try</span> &#123;</span><br><span class="line">                <span class="keyword">if</span> (transport_) &#123;</span><br><span class="line">                    <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;Sending notification: &quot;</span> &lt;&lt; notification_to_send &lt;&lt; std::endl;</span><br><span class="line">                    transport_-&gt;<span class="built_in">Write</span>(notification_to_send);</span><br><span class="line">                &#125;</span><br><span class="line">            &#125; <span class="built_in">catch</span> (<span class="type">const</span> std::exception&amp; e) &#123;</span><br><span class="line">                <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Error writing notification: &quot;</span> &lt;&lt; e.<span class="built_in">what</span>() &lt;&lt; std::endl;</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        std::this_thread::<span class="built_in">sleep_for</span>(std::chrono::<span class="built_in">milliseconds</span>(<span class="number">1</span>));</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Writer thread stopped&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>逐点拆：</p>
+<p><strong>① <code>wait</code> 的谓词</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">!notification_queue_.<span class="built_in">empty</span>() || !writer_running_.<span class="built_in">load</span>()</span><br></pre></td></tr></table></figure>
+
+<p>两条唤醒理由：<strong>队列有货</strong>，或者<strong>要退出了</strong>。少了第二条，<code>Stop()</code> 里 <code>writer_running_=false</code> 后 <code>notify_one</code> 也唤不醒它——因为谓词不成立，<code>wait</code> 会继续睡。</p>
+<p><strong>② 退出判定写成两句</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">while</span> (writer_running_.<span class="built_in">load</span>()) &#123; ... &#125;          <span class="comment">// 外层</span></span><br><span class="line"><span class="keyword">if</span> (!writer_running_.<span class="built_in">load</span>() &amp;&amp; notification_queue_.<span class="built_in">empty</span>()) <span class="keyword">break</span>;   <span class="comment">// 内层</span></span><br></pre></td></tr></table></figure>
+
+<p>内层的含义是：<strong>只要队列还有货，就先把货发完再退</strong>。这叫 drain。如果只写外层 <code>while</code>，<code>Stop()</code> 一置 false，队列里剩下的通知就被丢了。</p>
+<p><strong>③ <code>notification_to_send</code> 在锁外写</strong></p>
+<p>取出（<code>std::move</code> + <code>pop</code>）在锁内，<code>transport_-&gt;Write</code> 在锁外。这是对的——写可能很慢（stdout 阻塞、socket 满），不该占着锁。</p>
+<p><strong>④ 但</strong>这就和主循环的响应写产生了竞争**：</p>
+<p>主循环：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(output_mutex_)</span></span>;</span><br><span class="line">transport_-&gt;<span class="built_in">Write</span>(response.<span class="built_in">dump</span>());     <span class="comment">// ← 锁内写</span></span><br></pre></td></tr></table></figure>
+
+<p>写线程：<strong>锁外写</strong>。两条 JSON 可能交错。见第十四节问题 ①。</p>
+<p><strong>⑤ <code>sleep_for(1ms)</code></strong></p>
+<p>每处理一条通知睡 1 毫秒。队列有 100 条时就要多花 100ms。它是”防忙转”的补丁，不是设计必需——<code>wait</code> 本身已经能让线程在有货时立刻醒。</p>
+<p><strong>⑥ 双重 <code>if (transport_)</code></strong></p>
+<p>外层判一次、内层再判一次。<code>transport_.reset()</code> 可能发生在两条判断之间（<code>Stop()</code> 里的 reset），所以内层是”重新检查”。但两次检查之间仍不是原子的——<code>shared_ptr</code> 的读与 reset 并发本身就是数据竞争。</p>
+<hr>
+<h2 id="六、Connect（Server-cpp-76）"><a href="#六、Connect（Server-cpp-76）" class="headerlink" title="六、Connect（Server.cpp:76）"></a>六、<code>Connect</code>（Server.cpp:76）</h2><p><strong>谁调它</strong>：<code>main</code>。<br><strong>它读</strong>：<code>transport</code> 参数。<br><strong>它写</strong>：<code>transport_</code>、<code>isStopping_</code>、<code>isSyncCleaned_</code>、<code>writer_running_</code>、<code>parserErrors_</code>。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">bool</span> <span class="title">Server::Connect</span><span class="params">(<span class="type">const</span> std::shared_ptr&lt;ITransport&gt;&amp; transport)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (!transport) &#123; <span class="built_in">LOG</span>(ERROR) ... <span class="keyword">return</span> <span class="literal">false</span>; &#125;</span><br><span class="line"></span><br><span class="line">    transport_ = transport;</span><br><span class="line">    isStopping_ = <span class="literal">false</span>;</span><br><span class="line">    isSyncCleaned_ = <span class="literal">false</span>;</span><br><span class="line"></span><br><span class="line">    writer_running_ = <span class="literal">true</span>;</span><br><span class="line">    writer_thread_ = std::<span class="built_in">thread</span>(&amp;Server::WriterLoop, <span class="keyword">this</span>);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (!transport_-&gt;<span class="built_in">Start</span>()) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Failed to start transport&quot;</span> &lt;&lt; transport_-&gt;<span class="built_in">GetName</span>() &lt;&lt; std::endl;</span><br><span class="line">        <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> (!isStopping_) &#123;</span><br><span class="line">        <span class="keyword">auto</span> [length, json_string] = transport_-&gt;<span class="built_in">Read</span>();</span><br><span class="line">        <span class="keyword">if</span> (isStopping_) <span class="keyword">break</span>;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (length == <span class="number">0</span> &amp;&amp; json_string.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">            <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Read returned empty data, potentially client disconnected&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">            isStopping_ = <span class="literal">true</span>;</span><br><span class="line">            <span class="keyword">break</span>;</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="keyword">if</span> (isStopping_) <span class="keyword">break</span>;</span><br><span class="line">            <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;Received: &quot;</span> &lt;&lt; json_string &lt;&lt; std::endl;</span><br><span class="line">            json request = json::<span class="built_in">parse</span>(json_string);</span><br><span class="line">            parserErrors_ = <span class="number">0</span>;</span><br><span class="line">            json response = <span class="built_in">HandleRequest</span>(request);</span><br><span class="line">            <span class="keyword">if</span> (response != <span class="literal">nullptr</span>) &#123;</span><br><span class="line">                <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(output_mutex_)</span></span>;</span><br><span class="line">                <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;Sending response: &quot;</span> &lt;&lt; response.<span class="built_in">dump</span>() &lt;&lt; std::endl;</span><br><span class="line">                transport_-&gt;<span class="built_in">Write</span>(response.<span class="built_in">dump</span>());</span><br><span class="line">            &#125;</span><br><span class="line">        &#125; <span class="built_in">catch</span> (json::parse_error&amp; e) &#123;</span><br><span class="line">            <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Error parsing JSON: &quot;</span> &lt;&lt; e.<span class="built_in">what</span>() &lt;&lt; std::endl;</span><br><span class="line">            <span class="keyword">if</span> (++parserErrors_ &gt; MAX_PARSER_ERRORS) <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>逐段：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>代码</th>
+<th>为什么这么做</th>
+<th>哪里会坏</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>空指针检查</td>
+<td><code>if (!transport) return false;</code></td>
+<td><code>IsValid()</code> 后续依赖它</td>
+<td>—</td>
+</tr>
+<tr>
+<td>存 transport</td>
+<td><code>transport_ = transport;</code></td>
+<td>之后所有读写走它</td>
+<td>无人加锁，与 <code>Stop()</code> 的 reset 竞争</td>
+</tr>
+<tr>
+<td>清标志</td>
+<td><code>isStopping_=false; isSyncCleaned_=false;</code></td>
+<td>允许复用同一个 Server 对象</td>
+<td>复用前没停旧 transport，会泄漏</td>
+</tr>
+<tr>
+<td>起写线程</td>
+<td><code>writer_running_=true; thread(WriterLoop)</code></td>
+<td>必须在 <code>Start()</code> 之前</td>
+<td>若 <code>Start()</code> 失败，线程已起但 <code>Connect</code> 直接返回 → <strong>线程泄漏</strong>（<code>writer_running_</code> 仍为 true，线程死等）</td>
+</tr>
+<tr>
+<td>启传输</td>
+<td><code>transport_-&gt;Start()</code></td>
+<td>这里才真 listen &#x2F; 读 stdin</td>
+<td>失败时未清理已起的线程</td>
+</tr>
+<tr>
+<td>进入循环</td>
+<td><code>while (!isStopping_)</code></td>
+<td>退出条件只有这一个</td>
+<td>—</td>
+</tr>
+<tr>
+<td>读</td>
+<td><code>transport_-&gt;Read()</code></td>
+<td>阻塞，主节拍</td>
+<td>读空 ≠ 断连（stdin 空行也是 0&#x2F;“”）</td>
+</tr>
+<tr>
+<td>空消息</td>
+<td><code>length==0 &amp;&amp; empty()</code></td>
+<td>stdio 的 EOF、HTTP 会话断都表现为空</td>
+<td><strong>一个多余换行就关服务器</strong>（见问题 ③）</td>
+</tr>
+<tr>
+<td>解析</td>
+<td><code>json::parse</code></td>
+<td>失败计数 +1</td>
+<td>只 catch <code>parse_error</code>，<code>type_error</code> 会逃出去</td>
+</tr>
+<tr>
+<td>分发</td>
+<td><code>HandleRequest(request)</code></td>
+<td>见第十一节</td>
+<td>—</td>
+</tr>
+<tr>
+<td>写回</td>
+<td><code>if (response != nullptr)</code></td>
+<td>通知类返回 null，不该回</td>
+<td>持锁写，与写线程竞争</td>
+</tr>
+<tr>
+<td>退出</td>
+<td><code>return false</code> 于解析超限</td>
+<td>连续 50 次非法 JSON</td>
+<td><code>parserErrors_</code> 每次成功即清零，交替输入永远到不了 50</td>
+</tr>
+</tbody></table>
+<p><strong><code>writer_thread_</code> 在 <code>Start()</code> 之前起、失败却直接 return，是本函数最实的缺陷</strong>：<code>Connect</code> 返回 false 后，<code>main</code> 继续往下走（<code>loader-&gt;StopWatching()</code> 等），最后 <code>server-&gt;Stop()</code> 会把线程 join 掉——所以只在”调用方不调 Stop”时才泄漏。目前 <code>main</code> 恰好调了，属于侥幸。</p>
+<hr>
+<h2 id="七、ConnectAsync（Server-cpp-124）"><a href="#七、ConnectAsync（Server-cpp-124）" class="headerlink" title="七、ConnectAsync（Server.cpp:124）"></a>七、<code>ConnectAsync</code>（Server.cpp:124）</h2><p>和 <code>Connect</code> 并行的另一条路，<strong>本项目从未使用</strong>。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">bool</span> <span class="title">Server::ConnectAsync</span><span class="params">(<span class="type">const</span> std::shared_ptr&lt;ITransport&gt;&amp; transport)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (!transport) <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line"></span><br><span class="line">    transport_ = transport;</span><br><span class="line">    isStopping_ = <span class="literal">false</span>;</span><br><span class="line">    isSyncCleaned_ = <span class="literal">false</span>;</span><br><span class="line"></span><br><span class="line">    writer_running_ = <span class="literal">true</span>;</span><br><span class="line">    writer_thread_ = std::<span class="built_in">thread</span>(&amp;Server::WriterLoop, <span class="keyword">this</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">// if (!transport_-&gt;Start()) &#123; ... &#125;        ← 被注释掉了</span></span><br><span class="line"></span><br><span class="line">    reader_running_ = <span class="literal">true</span>;</span><br><span class="line">    reader_thread_ = std::<span class="built_in">thread</span>([<span class="keyword">this</span>]() &#123;</span><br><span class="line">        <span class="keyword">while</span> (reader_running_ &amp;&amp; !isStopping_) &#123;</span><br><span class="line">            <span class="keyword">try</span> &#123;</span><br><span class="line">                <span class="keyword">auto</span> future = transport_-&gt;<span class="built_in">ReadAsync</span>();</span><br><span class="line">                <span class="keyword">auto</span> [length, json_string] = future.<span class="built_in">get</span>();     <span class="comment">// ← 同步等 future</span></span><br><span class="line">                ...</span><br><span class="line">            &#125; <span class="built_in">catch</span> (json::parse_error&amp; e) &#123; ... &#125;</span><br><span class="line">              <span class="built_in">catch</span> (<span class="type">const</span> std::exception &amp;e) &#123; ... &#125;</span><br><span class="line">            std::this_thread::<span class="built_in">sleep_for</span>(std::chrono::<span class="built_in">milliseconds</span>(<span class="number">1</span>));</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>与 <code>Connect</code> 的差异：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th><code>Connect</code></th>
+<th><code>ConnectAsync</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>谁在读</td>
+<td>调用线程（阻塞直到退出）</td>
+<td>新建的 reader 线程</td>
+</tr>
+<tr>
+<td><code>transport_-&gt;Start()</code></td>
+<td>调用</td>
+<td><strong>被注释掉</strong>（传输永远不启动）</td>
+</tr>
+<tr>
+<td>异常处理</td>
+<td>只 catch <code>parse_error</code></td>
+<td>额外 catch <code>std::exception</code></td>
+</tr>
+<tr>
+<td>退出后</td>
+<td>直接 return</td>
+<td>线程要等 <code>StopAsync</code> join</td>
+</tr>
+<tr>
+<td>实际使用</td>
+<td><code>main.cpp:339</code></td>
+<td>无任何调用点</td>
+</tr>
+</tbody></table>
+<p>两个细节：</p>
+<p><strong>① <code>future.get()</code> 把异步读变回同步。</strong> <code>ReadAsync</code> 返回 <code>std::future</code>，这里立刻 <code>get()</code> 阻塞——等于”用异步接口做了同步的事”。唯一区别是阻塞发生在自己起的线程里。</p>
+<p><strong>② <code>Start()</code> 被注释掉之后，<code>ConnectAsync</code> 必然失败但不会报错</strong>——<code>transport_-&gt;ReadAsync()</code> 在未启动的传输上行为未定义（Stdio 无妨，SSE&#x2F;HttpStream 会读到空）。函数照样 <code>return true</code>。</p>
+<hr>
+<h2 id="八、Stop-StopAsync-RequestStop"><a href="#八、Stop-StopAsync-RequestStop" class="headerlink" title="八、Stop &#x2F; StopAsync &#x2F; RequestStop"></a>八、<code>Stop</code> &#x2F; <code>StopAsync</code> &#x2F; <code>RequestStop</code></h2><h3 id="8-1-Stop（Server-cpp-187）"><a href="#8-1-Stop（Server-cpp-187）" class="headerlink" title="8.1 Stop（Server.cpp:187）"></a>8.1 <code>Stop</code>（Server.cpp:187）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">Server::Stop</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (isSyncCleaned_.<span class="built_in">exchange</span>(<span class="literal">true</span>)) <span class="keyword">return</span>;      <span class="comment">// 只执行一次</span></span><br><span class="line"></span><br><span class="line">    isStopping_ = <span class="literal">true</span>;</span><br><span class="line">    <span class="keyword">if</span> (transport_) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Stopping transport...&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">        transport_-&gt;<span class="built_in">Stop</span>();</span><br><span class="line">        transport_.<span class="built_in">reset</span>();</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    writer_running_ = <span class="literal">false</span>;</span><br><span class="line">    queue_cv_.<span class="built_in">notify_one</span>();</span><br><span class="line">    <span class="keyword">if</span> (writer_thread_.<span class="built_in">joinable</span>()) &#123;</span><br><span class="line">        writer_thread_.<span class="built_in">join</span>();</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Server stopped.&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>四步：<strong>置停止标志 → 停传输并释放 → 叫醒并 join 写线程 → 完成</strong>。</p>
+<p><strong>① <code>isSyncCleaned_.exchange(true)</code></strong></p>
+<p><code>exchange</code> 返回交换前的值。第一次拿到 <code>false</code> → 继续；第二次拿到 <code>true</code> → 立刻返回。因为 <code>~Server()</code> 还会调一次 <code>Stop()</code>，靠这个保证只跑一遍。</p>
+<p><strong>② <code>transport_.reset()</code> 让 <code>IsValid()</code> 变 false</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="keyword">inline</span> <span class="type">bool</span> <span class="title">IsValid</span><span class="params">()</span> <span class="type">const</span> </span>&#123; <span class="keyword">return</span> transport_ != <span class="literal">nullptr</span>; &#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>main</code> 里那句 <code>if (server &amp;&amp; server-&gt;IsValid()) server-&gt;Stop();</code> 的含义就是”传输还活着就关掉”。</p>
+<p><strong>③ 先停传输、再 join 写线程</strong></p>
+<p><code>transport_-&gt;Stop()</code> 让 <code>Read()</code> 返回空，主循环因此退出；此时写线程还在，<code>writer_running_=false</code> + <code>notify_one</code> 让它走完队列再退。顺序反了，写线程可能在 transport 已销毁后还试图写。</p>
+<p><strong>④ 但 <code>Stop()</code> 不 join 主循环</strong> —— 它不负责让 <code>Connect</code> 返回。<code>Connect</code> 返回靠的是 <code>isStopping_</code> 被置位后循环下一轮自查。</p>
+<h3 id="8-2-StopAsync（Server-cpp-210）"><a href="#8-2-StopAsync（Server-cpp-210）" class="headerlink" title="8.2 StopAsync（Server.cpp:210）"></a>8.2 <code>StopAsync</code>（Server.cpp:210）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">Server::StopAsync</span><span class="params">()</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (isAsyncCleaned_.<span class="built_in">exchange</span>(<span class="literal">true</span>)) <span class="keyword">return</span>;</span><br><span class="line"></span><br><span class="line">    isStopping_ = <span class="literal">true</span>;</span><br><span class="line"></span><br><span class="line">    writer_running_ = <span class="literal">false</span>;</span><br><span class="line">    queue_cv_.<span class="built_in">notify_one</span>();</span><br><span class="line">    <span class="keyword">if</span> (writer_thread_.<span class="built_in">joinable</span>()) writer_thread_.<span class="built_in">join</span>();</span><br><span class="line"></span><br><span class="line">    reader_running_ = <span class="literal">false</span>;</span><br><span class="line">    <span class="keyword">if</span> (reader_thread_.<span class="built_in">joinable</span>()) reader_thread_.<span class="built_in">join</span>();</span><br><span class="line"></span><br><span class="line">    <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Async server stopped.&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>和 <code>Stop</code> 比：<strong>不碰 transport</strong>（不调 <code>Stop()</code>、不 reset），多 join 一个 reader 线程。</p>
+<p><code>reader_running_ = false</code> 之后，reader 线程要等当前这轮 <code>future.get()</code> 返回才醒——如果传输读永远不返回，<code>join</code> 就永久阻塞。<strong>这是 <code>StopAsync</code> 最大的风险，也是它不被使用的原因之一。</strong></p>
+<h3 id="8-3-RequestStop（Server-cpp-232）"><a href="#8-3-RequestStop（Server-cpp-232）" class="headerlink" title="8.3 RequestStop（Server.cpp:232）"></a>8.3 <code>RequestStop</code>（Server.cpp:232）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">Server::RequestStop</span><span class="params">()</span> </span>&#123; isStopping_ = <span class="literal">true</span>; &#125;</span><br></pre></td></tr></table></figure>
+
+<p>一行。**它不会打断正在阻塞的 <code>Read()</code>**：</p>
+<ul>
+<li><strong>stdio</strong>：靠信号中断 <code>read()</code> 返回 EINTR 才让循环有机会继续（但 glibc 的 <code>signal()</code> 默认带 <code>SA_RESTART</code>，Ctrl+C 未必真能立刻退出）</li>
+<li><strong>SSE &#x2F; HTTP</strong>：靠每次循环重查 <code>isStopping_</code></li>
+</ul>
+<p>所以 <code>RequestStop</code> 的语义是”<strong>请求停车</strong>“，不是”<strong>强制停车</strong>“。</p>
+<hr>
+<h2 id="九、OverrideCallback（Server-cpp-236）"><a href="#九、OverrideCallback（Server-cpp-236）" class="headerlink" title="九、OverrideCallback（Server.cpp:236）"></a>九、<code>OverrideCallback</code>（Server.cpp:236）</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">bool</span> <span class="title">Server::OverrideCallback</span><span class="params">(<span class="type">const</span> std::string&amp; method, std::function&lt;json(<span class="type">const</span> json&amp;)&gt; function)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (functionMap.<span class="built_in">find</span>(method) != functionMap.<span class="built_in">end</span>()) &#123;</span><br><span class="line">        functionMap[method] = function;</span><br><span class="line">        <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>只能覆盖，不能新增。</strong> 方法名不在表里就返回 <code>false</code>，而 <code>main</code> 里六处调用<strong>都没检查返回值</strong>——写错方法名（比如 <code>&quot;tools/list &quot;</code> 多个空格）会静默失效，运行时报 <code>Method not found</code>。</p>
+<p>返回 <code>bool</code> 却没人看，是这个接口最可惜的地方。</p>
+<hr>
+<h2 id="十、SendNotification（Server-cpp-244）"><a href="#十、SendNotification（Server-cpp-244）" class="headerlink" title="十、SendNotification（Server.cpp:244）"></a>十、<code>SendNotification</code>（Server.cpp:244）</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="type">void</span> <span class="title">Server::SendNotification</span><span class="params">(<span class="type">const</span> std::string&amp; pluginName, <span class="type">const</span> <span class="type">char</span>* notification)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (isStopping_) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(WARNING) &lt;&lt; pluginName &lt;&lt; <span class="string">&quot; attempted to send notification while server stopping&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">        <span class="keyword">return</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    &#123;</span><br><span class="line">        <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(output_mutex_)</span></span>;</span><br><span class="line">        notification_queue_.<span class="built_in">emplace</span>(notification);</span><br><span class="line">    &#125;</span><br><span class="line">    queue_cv_.<span class="built_in">notify_one</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>谁调它</strong>：<code>main</code> 的 <code>ClientNotificationCallbackImpl</code>（插件 → 宿主）、<code>main</code> 的 <code>OnPluginsChanged</code>（热插拔 → <code>list_changed</code>）。</p>
+<p>三个设计点：</p>
+<p><strong>① <code>const char*</code> 进、<code>std::string</code> 存</strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">notification_queue_.<span class="built_in">emplace</span>(notification);</span><br></pre></td></tr></table></figure>
+
+<p><code>std::string</code> 从 C 字符串构造，<strong>入队时已是一份拷贝</strong>。所以调用方（插件）传完就能释放自己的 buffer。</p>
+<p><strong>② <code>isStopping_</code> 时丢弃</strong></p>
+<p>退出过程中 <code>transport_</code> 可能已被 reset，写入即空指针解引用。这里拦在入口。</p>
+<p>但注意：这一步是”丢弃 + 打日志”，不是”返回错误”。插件无法知道自己的通知被丢了。</p>
+<p><strong>③ 锁只护队列，不护写</strong></p>
+<p><code>emplace</code> 在锁内，<code>notify_one</code> 在锁外（正确，减少唤醒后的竞争）。</p>
+<p><strong>④ <code>pluginName</code> 只用于日志</strong></p>
+<p>通知内容本身不含发送者——<code>notifications/progress</code> 之类本来也不需要。</p>
+<hr>
+<h2 id="十一、HandleRequest（Server-cpp-258）"><a href="#十一、HandleRequest（Server-cpp-258）" class="headerlink" title="十一、HandleRequest（Server.cpp:258）"></a>十一、<code>HandleRequest</code>（Server.cpp:258）</h2><p><strong>谁调它</strong>：<code>Connect</code> 的读循环、<code>ConnectAsync</code> 的 reader 线程。<br><strong>它读</strong>：<code>verboseLevel_</code>、<code>functionMap</code>、<code>request[&quot;method&quot;]</code>、<code>request[&quot;id&quot;]</code>。<br><strong>它写</strong>：无（纯转发）。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::HandleRequest</span><span class="params">(<span class="type">const</span> json&amp; request)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">if</span> (verboseLevel_ == <span class="number">1</span>) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;=== Request START ===&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">        <span class="built_in">LOG</span>(DEBUG) &lt;&lt; request.<span class="built_in">dump</span>(<span class="number">4</span>) &lt;&lt; std::endl;</span><br><span class="line">        <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;=== Request END ===&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (!request.<span class="built_in">contains</span>(<span class="string">&quot;method&quot;</span>)) &#123;</span><br><span class="line">        <span class="keyword">return</span> MCPBuilder::<span class="built_in">Error</span>(MCPBuilder::InvalidRequest, request[<span class="string">&quot;id&quot;</span>], <span class="string">&quot;Missing method&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    std::string methodName = request[<span class="string">&quot;method&quot;</span>];</span><br><span class="line">    <span class="keyword">auto</span> it = functionMap.<span class="built_in">find</span>(methodName);</span><br><span class="line">    <span class="keyword">if</span> (it != functionMap.<span class="built_in">end</span>()) &#123;</span><br><span class="line">        json response = it-&gt;<span class="built_in">second</span>(request);</span><br><span class="line">        <span class="keyword">if</span> (response != <span class="literal">nullptr</span>) &#123;</span><br><span class="line">            <span class="keyword">if</span> (verboseLevel_ == <span class="number">1</span>) &#123;</span><br><span class="line">                <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;=== Response START ===&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">                <span class="built_in">LOG</span>(DEBUG) &lt;&lt; response.<span class="built_in">dump</span>(<span class="number">4</span>) &lt;&lt; std::endl;</span><br><span class="line">                <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;=== Response END ===&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> response;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="type">int</span> id = request[<span class="string">&quot;id&quot;</span>];</span><br><span class="line">    <span class="keyword">return</span> MCPBuilder::<span class="built_in">Error</span>(MCPBuilder::MethodNotFound, std::<span class="built_in">to_string</span>(id),</span><br><span class="line">                             <span class="string">&quot;Method not found: &quot;</span> + methodName);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>四步：<strong>打日志 → 检查 method → 查表调用 → 兜底错误</strong>。</p>
+<p><strong>① 缺 <code>method</code> 时仍读 <code>request[&quot;id&quot;]</code></strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">return</span> MCPBuilder::<span class="built_in">Error</span>(MCPBuilder::InvalidRequest, request[<span class="string">&quot;id&quot;</span>], <span class="string">&quot;Missing method&quot;</span>);</span><br></pre></td></tr></table></figure>
+
+<p>若这条请求连 <code>id</code> 都没有，<code>request[&quot;id&quot;]</code> 抛 <code>out_of_range</code> &#x2F; <code>type_error</code>，而 <code>Connect</code> 只接 <code>parse_error</code> → 异常逃出 <code>main</code> → <code>terminate</code>。</p>
+<p><strong>② 未命中时 id 被转成 <code>int</code></strong></p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> id = request[<span class="string">&quot;id&quot;</span>];</span><br></pre></td></tr></table></figure>
+
+<p>JSON-RPC 允许字符串 id。客户端发 <code>&quot;id&quot;:&quot;abc&quot;</code> 时这里抛 <code>type_error</code>。而返回时又 <code>std::to_string(id)</code>，与其它地方传 <code>request[&quot;id&quot;]</code>（json 类型）风格不一致——同一个响应里 <code>id</code> 有时数字、有时字符串。</p>
+<p><strong>③ <code>response != nullptr</code> 只决定”要不要打日志”</strong></p>
+<p>真正”是否写回”在 <code>Connect</code> 里判断。这里保持透明，不写死策略。</p>
+<p><strong>④ <code>verboseLevel_ == 1</code> 是等值判断</strong></p>
+<p>传 2、3 与传 1 行为不同——2 和 3 什么都不打。想要”级别 ≥ 1”应该写 <code>&gt;= 1</code>。</p>
+<hr>
+<h2 id="十二、22-个命令函数逐个讲"><a href="#十二、22-个命令函数逐个讲" class="headerlink" title="十二、22 个命令函数逐个讲"></a>十二、22 个命令函数逐个讲</h2><p>先给一张总表，下面按组展开。</p>
+<table>
+<thead>
+<tr>
+<th>函数</th>
+<th>行号</th>
+<th>输入字段</th>
+<th>输出</th>
+<th>被 main 覆盖</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>InitializeCmd</code></td>
+<td>287</td>
+<td><code>params.protocolVersion</code> 等</td>
+<td>capabilities + serverInfo</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>PingCmd</code></td>
+<td>371</td>
+<td>—</td>
+<td><code>result: &#123;&#125;</code></td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>ResourcesListCmd</code></td>
+<td>379</td>
+<td>—</td>
+<td><code>result.resources: []</code></td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><code>ResourcesReadCmd</code></td>
+<td>387</td>
+<td>—</td>
+<td><code>json()</code> → null</td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><code>ToolsListCmd</code></td>
+<td>391</td>
+<td>—</td>
+<td><code>result.tools: []</code></td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><code>ToolsCallCmd</code></td>
+<td>399</td>
+<td>—</td>
+<td><code>isError: true</code> + 提示文本</td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><code>ResourcesSubscribeCmd</code></td>
+<td>416</td>
+<td>—</td>
+<td>-32601</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>ResourcesUnsubscribeCmd</code></td>
+<td>421</td>
+<td>—</td>
+<td>-32601</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>PromptsListCmd</code></td>
+<td>426</td>
+<td>—</td>
+<td><code>result.prompts: []</code></td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><code>PromptsGetCmd</code></td>
+<td>434</td>
+<td>—</td>
+<td>-32601</td>
+<td><strong>是</strong></td>
+</tr>
+<tr>
+<td><code>LoggingSetLevelCmd</code></td>
+<td>438</td>
+<td>—</td>
+<td>-32601</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>CompletionCompleteCmd</code></td>
+<td>442</td>
+<td>—</td>
+<td>-32601</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>RootsListCmd</code></td>
+<td>446</td>
+<td>—</td>
+<td>-32601</td>
+<td>否</td>
+</tr>
+<tr>
+<td>9 个 <code>Notification*Cmd</code></td>
+<td>450-482</td>
+<td>—</td>
+<td><code>nullptr</code></td>
+<td>否</td>
+</tr>
+</tbody></table>
+<h3 id="12-1-InitializeCmd（287）——唯一”真干活”的默认实现"><a href="#12-1-InitializeCmd（287）——唯一”真干活”的默认实现" class="headerlink" title="12.1 InitializeCmd（287）——唯一”真干活”的默认实现"></a>12.1 <code>InitializeCmd</code>（287）——唯一”真干活”的默认实现</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::InitializeCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;InitializeCommand&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">    <span class="keyword">if</span> (request.<span class="built_in">contains</span>(<span class="string">&quot;params&quot;</span>)) &#123;</span><br><span class="line">        json params = request[<span class="string">&quot;params&quot;</span>];</span><br><span class="line">        <span class="keyword">if</span> (params.<span class="built_in">contains</span>(<span class="string">&quot;rootUri&quot;</span>)) &#123; ... LOG ... &#125;</span><br><span class="line">        <span class="keyword">if</span> (params.<span class="built_in">contains</span>(<span class="string">&quot;rootPath&quot;</span>)) &#123; ... &#125;</span><br><span class="line">        <span class="keyword">if</span> (params.<span class="built_in">contains</span>(<span class="string">&quot;initializationOptions&quot;</span>)) &#123; ... &#125;</span><br><span class="line">        <span class="keyword">if</span> (params.<span class="built_in">contains</span>(<span class="string">&quot;capabilities&quot;</span>)) &#123; ... workspace / textDocument / completion ... &#125;</span><br><span class="line">        <span class="keyword">if</span> (params.<span class="built_in">contains</span>(<span class="string">&quot;trace&quot;</span>)) &#123; ... &#125;</span><br><span class="line">        <span class="keyword">if</span> (params.<span class="built_in">contains</span>(<span class="string">&quot;workspaceFolders&quot;</span>)) &#123; ... 遍历 uri/name ... &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    nlohmann::ordered_json response = &#123;&#125;;</span><br><span class="line">    response[<span class="string">&quot;jsonrpc&quot;</span>] = <span class="string">&quot;2.0&quot;</span>;</span><br><span class="line">    response[<span class="string">&quot;id&quot;</span>] = request[<span class="string">&quot;id&quot;</span>];</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;protocolVersion&quot;</span>] = request[<span class="string">&quot;params&quot;</span>][<span class="string">&quot;protocolVersion&quot;</span>];</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;capabilities&quot;</span>][<span class="string">&quot;tools&quot;</span>]     = json::<span class="built_in">object</span>(&#123;&#123;<span class="string">&quot;listChanged&quot;</span>, <span class="literal">true</span>&#125;&#125;);</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;capabilities&quot;</span>][<span class="string">&quot;prompts&quot;</span>]   = json::<span class="built_in">object</span>(&#123;&#123;<span class="string">&quot;listChanged&quot;</span>, <span class="literal">true</span>&#125;&#125;);</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;capabilities&quot;</span>][<span class="string">&quot;resources&quot;</span>][<span class="string">&quot;subscribe&quot;</span>]   = <span class="literal">true</span>;</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;capabilities&quot;</span>][<span class="string">&quot;resources&quot;</span>][<span class="string">&quot;listChanged&quot;</span>] = <span class="literal">true</span>;</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;capabilities&quot;</span>][<span class="string">&quot;logging&quot;</span>]   = json::<span class="built_in">object</span>();</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;serverInfo&quot;</span>][<span class="string">&quot;name&quot;</span>]    = name_;</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;serverInfo&quot;</span>][<span class="string">&quot;version&quot;</span>] = PROJECT_VERSION;</span><br><span class="line">    <span class="keyword">return</span> response;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>前半段：打日志</strong>，把客户端 <code>initialize</code> 里的一堆字段逐项写进日志（<code>rootUri</code>、<code>rootPath</code>、<code>initializationOptions</code>、<code>capabilities.*</code>、<code>trace</code>、<code>workspaceFolders</code>）。<strong>只读不存</strong>——这些值没有任何成员变量接住，打完就丢。</p>
+<p>注意它读的还是 <strong>LSP 风格</strong>的字段（<code>rootUri</code>、<code>workspaceFolders</code>、<code>textDocument.completion</code>），而 MCP 的 <code>initialize</code> 里根本没有这些——所以这段日志在真实 MCP 客户端下几乎不会触发。属于从 LSP 模板复制过来的残留。</p>
+<p><strong>后半段：拼响应</strong>，8 个字段：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>protocolVersion</code></td>
+<td>原样回传客户端传的</td>
+<td><strong>不做协商</strong>——客户端说 <code>2025-03-26</code> 也直接回它</td>
+</tr>
+<tr>
+<td><code>capabilities.tools.listChanged</code></td>
+<td><code>true</code></td>
+<td>声明会发 <code>tools/list_changed</code></td>
+</tr>
+<tr>
+<td><code>capabilities.prompts.listChanged</code></td>
+<td><code>true</code></td>
+<td>同上</td>
+</tr>
+<tr>
+<td><code>capabilities.resources.subscribe</code></td>
+<td><code>true</code></td>
+<td><strong>但 <code>resources/subscribe</code> 返回 -32601</strong></td>
+</tr>
+<tr>
+<td><code>capabilities.resources.listChanged</code></td>
+<td><code>true</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>capabilities.logging</code></td>
+<td><code>&#123;&#125;</code></td>
+<td>声明支持，但 <code>logging/setLevel</code> 返回 -32601</td>
+</tr>
+<tr>
+<td><code>serverInfo.name</code></td>
+<td><code>name_</code></td>
+<td>来自 <code>-n</code>，默认 <code>mcp-server</code></td>
+</tr>
+<tr>
+<td><code>serverInfo.version</code></td>
+<td><code>PROJECT_VERSION</code></td>
+<td>来自 <code>version.h</code></td>
+</tr>
+</tbody></table>
+<p><strong>三个坑：</strong></p>
+<ol>
+<li><code>request[&quot;params&quot;][&quot;protocolVersion&quot;]</code> <strong>没有保护</strong>。前面的 <code>if (params.contains(...))</code> 只用于打日志，走到这里若 <code>params</code> 缺失或没有 <code>protocolVersion</code>，抛未捕获异常。</li>
+<li>声明了 <code>subscribe</code> 与 <code>logging</code>，实际都返回 -32601。客户端照声明去调就会收到错误。</li>
+<li>不记录会话状态——<code>initialize</code> 与后续请求之间没有任何关联（<code>initialized</code> 通知也只是 <code>return nullptr</code>）。</li>
+</ol>
+<h3 id="12-2-PingCmd（371）"><a href="#12-2-PingCmd（371）" class="headerlink" title="12.2 PingCmd（371）"></a>12.2 <code>PingCmd</code>（371）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::PingCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    nlohmann::ordered_json response = &#123;&#125;;</span><br><span class="line">    response[<span class="string">&quot;jsonrpc&quot;</span>] = <span class="string">&quot;2.0&quot;</span>;</span><br><span class="line">    response[<span class="string">&quot;id&quot;</span>] = request[<span class="string">&quot;id&quot;</span>];</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>] = json::<span class="built_in">object</span>();</span><br><span class="line">    <span class="keyword">return</span> response;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>符合规范</strong>：MCP 的 <code>ping</code> 要求返回空 result 对象。这个实现是对的，也是唯一”照抄规范就够”的方法。</p>
+<p>坑：<code>request[&quot;id&quot;]</code> 无保护（同 12.1）。</p>
+<h3 id="12-3-ToolsListCmd（391）"><a href="#12-3-ToolsListCmd（391）" class="headerlink" title="12.3 ToolsListCmd（391）"></a>12.3 <code>ToolsListCmd</code>（391）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::ToolsListCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    nlohmann::ordered_json response;</span><br><span class="line">    response[<span class="string">&quot;jsonrpc&quot;</span>] = <span class="string">&quot;2.0&quot;</span>;</span><br><span class="line">    response[<span class="string">&quot;id&quot;</span>] = request[<span class="string">&quot;id&quot;</span>];</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;tools&quot;</span>] = json::<span class="built_in">array</span>();</span><br><span class="line">    <span class="keyword">return</span> response;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>返回空数组。<strong>一旦 <code>main</code> 覆盖它，这个实现就永远不会被调用</strong>——<code>OverrideCallback</code> 直接替换了 <code>functionMap</code> 里的项。</p>
+<h3 id="12-4-ToolsCallCmd（399）——最像”错误提示”的实现"><a href="#12-4-ToolsCallCmd（399）——最像”错误提示”的实现" class="headerlink" title="12.4 ToolsCallCmd（399）——最像”错误提示”的实现"></a>12.4 <code>ToolsCallCmd</code>（399）——最像”错误提示”的实现</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::ToolsCallCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    <span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;ToolsCallCmd called&quot;</span> &lt;&lt; std::endl;</span><br><span class="line"></span><br><span class="line">    nlohmann::ordered_json defaultTextContent;</span><br><span class="line">    defaultTextContent[<span class="string">&quot;type&quot;</span>] = <span class="string">&quot;text&quot;</span>;</span><br><span class="line">    defaultTextContent[<span class="string">&quot;text&quot;</span>] = <span class="string">&quot;you should override this method in your plugin.&quot;</span>;</span><br><span class="line"></span><br><span class="line">    nlohmann::ordered_json response;</span><br><span class="line">    response[<span class="string">&quot;jsonrpc&quot;</span>] = <span class="string">&quot;2.0&quot;</span>;</span><br><span class="line">    response[<span class="string">&quot;id&quot;</span>] = request[<span class="string">&quot;id&quot;</span>];</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;content&quot;</span>] = json::<span class="built_in">array</span>();</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;content&quot;</span>].<span class="built_in">push_back</span>(defaultTextContent);</span><br><span class="line">    response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;isError&quot;</span>] = <span class="literal">true</span>;</span><br><span class="line">    <span class="keyword">return</span> response;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>**它不是”没实现”，是”故意报错”**：返回一段文本 + <code>isError: true</code>。好处是客户端能看到人话，而不是空 result。</p>
+<p>但这也意味着：<strong>如果 <code>main</code> 忘了覆盖 <code>tools/call</code>，调用任何工具都会得到这句提示</strong>，而不会报”方法不存在”。排查时容易误判成”插件没加载”。</p>
+<h3 id="12-5-PromptsListCmd（426）"><a href="#12-5-PromptsListCmd（426）" class="headerlink" title="12.5 PromptsListCmd（426）"></a>12.5 <code>PromptsListCmd</code>（426）</h3><p>与 <code>ToolsListCmd</code> 同构，返回 <code>result.prompts: []</code>。</p>
+<h3 id="12-6-PromptsGetCmd（434）"><a href="#12-6-PromptsGetCmd（434）" class="headerlink" title="12.6 PromptsGetCmd（434）"></a>12.6 <code>PromptsGetCmd</code>（434）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::PromptsGetCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">return</span> MCPBuilder::<span class="built_in">Error</span>(MCPBuilder::MethodNotFound, request[<span class="string">&quot;id&quot;</span>], <span class="string">&quot;Method not found&quot;</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>返回 -32601，而 <code>prompts/list</code> 返回空数组</strong>——声明了有提示词能力（<code>capabilities.prompts.listChanged</code>），却取不了任何一条。在 <code>main</code> 覆盖之前，这两个方法的行为自相矛盾。</p>
+<h3 id="12-7-ResourcesListCmd（379）-ResourcesReadCmd（387）"><a href="#12-7-ResourcesListCmd（379）-ResourcesReadCmd（387）" class="headerlink" title="12.7 ResourcesListCmd（379）&#x2F; ResourcesReadCmd（387）"></a>12.7 <code>ResourcesListCmd</code>（379）&#x2F; <code>ResourcesReadCmd</code>（387）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::ResourcesListCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    ... response[<span class="string">&quot;result&quot;</span>][<span class="string">&quot;resources&quot;</span>] = json::<span class="built_in">array</span>(); <span class="keyword">return</span> response;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="function">json <span class="title">Server::ResourcesReadCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">json</span>();      <span class="comment">// ← 返回 null</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>ResourcesReadCmd</code> 是**唯一一个”半空壳”**：<code>json()</code> 构造的是 <code>null</code>，<code>HandleRequest</code> 把它当 <code>nullptr</code> 原样返回，<code>Connect</code> 判 <code>response != nullptr</code> 为假 → <strong>什么都不写</strong>。</p>
+<p>客户端发 <code>resources/read</code> 会<strong>一直等不到响应</strong>（对 HTTP 传输是等超时）。这是整个默认实现里最危险的一个：不报错、不回复、静默挂住。</p>
+<h3 id="12-8-ResourcesSubscribeCmd（416）-ResourcesUnsubscribeCmd（421）"><a href="#12-8-ResourcesSubscribeCmd（416）-ResourcesUnsubscribeCmd（421）" class="headerlink" title="12.8 ResourcesSubscribeCmd（416）&#x2F; ResourcesUnsubscribeCmd（421）"></a>12.8 <code>ResourcesSubscribeCmd</code>（416）&#x2F; <code>ResourcesUnsubscribeCmd</code>（421）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::ResourcesSubscribeCmd</span><span class="params">(<span class="type">const</span> json &amp;request)</span> </span>&#123;</span><br><span class="line">    <span class="built_in">LOG</span>(WARNING) &lt;&lt; <span class="string">&quot;ResourcesSubscribeCmd called but NOT YET IMPLEMENTED&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">    <span class="keyword">return</span> MCPBuilder::<span class="built_in">Error</span>(MCPBuilder::MethodNotFound, request[<span class="string">&quot;id&quot;</span>], <span class="string">&quot;Method not found&quot;</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>打了 WARNING 再返回 -32601</strong>——比静默好，至少日志里能看到”客户端调了没实现的方法”。</p>
+<h3 id="12-9-LoggingSetLevelCmd（438）-CompletionCompleteCmd（442）-RootsListCmd（446）"><a href="#12-9-LoggingSetLevelCmd（438）-CompletionCompleteCmd（442）-RootsListCmd（446）" class="headerlink" title="12.9 LoggingSetLevelCmd（438）&#x2F; CompletionCompleteCmd（442）&#x2F; RootsListCmd（446）"></a>12.9 <code>LoggingSetLevelCmd</code>（438）&#x2F; <code>CompletionCompleteCmd</code>（442）&#x2F; <code>RootsListCmd</code>（446）</h3><p>三个都是同一行：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">return</span> MCPBuilder::<span class="built_in">Error</span>(MCPBuilder::MethodNotFound, request[<span class="string">&quot;id&quot;</span>], <span class="string">&quot;Method not found&quot;</span>);</span><br></pre></td></tr></table></figure>
+
+<p>没有 WARNING（与 12.8 不一致）。<code>logging/setLevel</code> 尤其矛盾：<code>initialize</code> 里声明了 <code>logging: &#123;&#125;</code>。</p>
+<h3 id="12-10-九个-Notification-Cmd（450–482）"><a href="#12-10-九个-Notification-Cmd（450–482）" class="headerlink" title="12.10 九个 Notification*Cmd（450–482）"></a>12.10 九个 <code>Notification*Cmd</code>（450–482）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">json <span class="title">Server::NotificationInitializedCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span>      </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationCancelledCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span>        </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationProgressCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span>         </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationRootsListChangedCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span> </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationResourcesListChangedCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span> </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationResourcesUpdatedCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span>     </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationPromptsListChangedCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span>   </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationToolsListChangedCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span>     </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br><span class="line"><span class="function">json <span class="title">Server::NotificationMessageCmd</span><span class="params">(<span class="type">const</span> json &amp;)</span>          </span>&#123; <span class="keyword">return</span> <span class="literal">nullptr</span>; &#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>全部 <code>return nullptr</code>，这是”不需要响应”的协议信号</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">JSON-RPC 通知（没有 id）→ 服务端不能回复</span><br><span class="line">HandleRequest 返回 null → Connect 跳过 Write</span><br></pre></td></tr></table></figure>
+
+<p>**为什么不用 <code>MCPBuilder::Response</code>**：那个函数第一行就是 <code>response[&quot;id&quot;] = request[&quot;id&quot;]</code>，而通知没有 <code>id</code>。硬套会生成 <code>&#123;&quot;id&quot;: null, &quot;result&quot;: &#123;&#125;&#125;</code> 这种”回答客户端”的假消息。</p>
+<p>九个方法都”什么都不做”，但它们<strong>必须存在</strong>——否则 <code>functionMap</code> 里没有这些 key，客户端的通知会走到兜底分支，返回一个 <code>-32601</code> 错误响应（对通知回错误，协议上是不允许的）。</p>
+<hr>
+<h2 id="十三、一次调用的完整时序"><a href="#十三、一次调用的完整时序" class="headerlink" title="十三、一次调用的完整时序"></a>十三、一次调用的完整时序</h2><h3 id="链路一：initialize"><a href="#链路一：initialize" class="headerlink" title="链路一：initialize"></a>链路一：<code>initialize</code></h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line">客户端 → &#123;&quot;method&quot;:&quot;initialize&quot;,&quot;id&quot;:1,&quot;params&quot;:&#123;&quot;protocolVersion&quot;:&quot;2024-11-05&quot;,...&#125;&#125;</span><br><span class="line">  ▼</span><br><span class="line">transport_-&gt;Read()                     阻塞返回一行</span><br><span class="line">  ▼</span><br><span class="line">json::parse</span><br><span class="line">  ▼</span><br><span class="line">HandleRequest</span><br><span class="line">  ├─ verboseLevel_==1 → dump(4)</span><br><span class="line">  ├─ contains(&quot;method&quot;) ✓</span><br><span class="line">  ├─ functionMap.find(&quot;initialize&quot;) 命中</span><br><span class="line">  └─ InitializeCmd</span><br><span class="line">       ├─ 打日志（rootUri / capabilities / trace …，多为 LSP 字段）</span><br><span class="line">       └─ 拼 response：protocolVersion + 5 项 capabilities + serverInfo</span><br><span class="line">  ▼</span><br><span class="line">response != nullptr → 加 output_mutex_ → transport_-&gt;Write(dump())</span><br><span class="line">  ▼</span><br><span class="line">客户端按 capabilities 决定后续调什么</span><br></pre></td></tr></table></figure>
+
+<h3 id="链路二：tools-call（被-main-覆盖后）"><a href="#链路二：tools-call（被-main-覆盖后）" class="headerlink" title="链路二：tools/call（被 main 覆盖后）"></a>链路二：<code>tools/call</code>（被 main 覆盖后）</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">HandleRequest</span><br><span class="line">  └─ functionMap[&quot;tools/call&quot;]  ← main 换成&quot;转发给插件&quot;的版本</span><br><span class="line">       ├─ loader-&gt;GetPluginsSnapshot()</span><br><span class="line">       ├─ 找到名字匹配的 GetTool(i)</span><br><span class="line">       ├─ plugin-&gt;instance-&gt;HandleRequest(...)</span><br><span class="line">       └─ 拼 response[&quot;result&quot;] + isError</span><br><span class="line">  ▼</span><br><span class="line">Server 完全不参与，只负责把 response 写回去</span><br></pre></td></tr></table></figure>
+
+<p><strong>Server 对这条链路的成败一无所知</strong>——它只是调度器。</p>
+<h3 id="链路三：插件主动发通知"><a href="#链路三：插件主动发通知" class="headerlink" title="链路三：插件主动发通知"></a>链路三：插件主动发通知</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">插件线程</span><br><span class="line">  └─ notifications-&gt;SendToClient(name, json)</span><br><span class="line">       ▼（函数指针指回 main.cpp:61）</span><br><span class="line">ClientNotificationCallbackImpl</span><br><span class="line">  ├─ 锁 notificationState</span><br><span class="line">  └─ server-&gt;SendNotification</span><br><span class="line">       ├─ isStopping_? → 丢弃 + WARNING</span><br><span class="line">       ├─ 锁 output_mutex_ → 入队</span><br><span class="line">       └─ queue_cv_.notify_one()</span><br><span class="line">            ▼</span><br><span class="line">       WriterLoop 醒来</span><br><span class="line">       ├─ 取一条（锁内）</span><br><span class="line">       ├─ transport_-&gt;Write(...)（锁外）</span><br><span class="line">       └─ sleep 1ms</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="十四、已知问题"><a href="#十四、已知问题" class="headerlink" title="十四、已知问题"></a>十四、已知问题</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>位置</th>
+<th>问题</th>
+<th>触发条件</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><code>WriterLoop:62</code> vs <code>Connect:111-113</code></td>
+<td>写通知在锁外、写响应在锁内</td>
+<td>插件通知与响应同时到</td>
+<td>stdout&#x2F;socket 上两条 JSON 交错</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>Connect:86-92</code></td>
+<td>先起写线程、<code>Start()</code> 失败直接 return</td>
+<td>传输启动失败</td>
+<td>写线程泄漏（除非调用方补 Stop）</td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>Connect:98</code></td>
+<td><code>length==0 &amp;&amp; empty</code> 当断连</td>
+<td>stdio 收到一个空行</td>
+<td>服务器被一个多余换行关掉</td>
+</tr>
+<tr>
+<td>④</td>
+<td><code>Connect:115</code></td>
+<td>只 catch <code>json::parse_error</code></td>
+<td><code>HandleRequest</code> 抛 <code>type_error</code></td>
+<td>异常逃出 main → terminate</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td><code>HandleRequest:266</code></td>
+<td>缺 method 时读 <code>request[&quot;id&quot;]</code></td>
+<td>请求无 id</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><code>HandleRequest:283</code></td>
+<td><code>int id = request[&quot;id&quot;]</code></td>
+<td>字符串 id</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td><code>ResourcesReadCmd:387</code></td>
+<td><code>return json()</code> → null</td>
+<td>调 <code>resources/read</code></td>
+<td>不回响应，客户端挂住</td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><code>InitializeCmd:359</code></td>
+<td><code>params.protocolVersion</code> 无保护</td>
+<td>缺 params</td>
+<td>未捕获异常</td>
+</tr>
+<tr>
+<td>⑨</td>
+<td><code>InitializeCmd</code></td>
+<td>声明 <code>subscribe</code>&#x2F;<code>logging</code> 但未实现</td>
+<td>客户端照声明调用</td>
+<td>-32601</td>
+</tr>
+<tr>
+<td>⑩</td>
+<td><code>ConnectAsync:137-140</code></td>
+<td><code>transport_-&gt;Start()</code> 被注释</td>
+<td>用异步接口</td>
+<td>传输不启动，函数仍返回 true</td>
+</tr>
+<tr>
+<td>⑪</td>
+<td><code>notification_queue_</code></td>
+<td>无上限</td>
+<td>客户端不读、插件狂发</td>
+<td>内存持续增长</td>
+</tr>
+<tr>
+<td>⑫</td>
+<td><code>verboseLevel_</code></td>
+<td>只判 <code>== 1</code></td>
+<td>传 2、3</td>
+<td>与 1 行为不同（什么都不打）</td>
+</tr>
+<tr>
+<td>⑬</td>
+<td><code>parserErrors_</code></td>
+<td>成功即清零</td>
+<td>合法&#x2F;非法交替</td>
+<td>永远达不到 50</td>
+</tr>
+<tr>
+<td>⑭</td>
+<td><code>OverrideCallback</code></td>
+<td>返回 bool 无人检查</td>
+<td>方法名写错</td>
+<td>静默失效</td>
+</tr>
+<tr>
+<td>⑮</td>
+<td><code>WriterLoop:69</code></td>
+<td>每条通知 sleep 1ms</td>
+<td>通知积压</td>
+<td>100 条多花 100ms</td>
+</tr>
+<tr>
+<td>⑯</td>
+<td><code>SendNotification</code></td>
+<td>丢弃通知只打日志</td>
+<td>退出过程中</td>
+<td>插件无从得知</td>
+</tr>
+<tr>
+<td>⑰</td>
+<td><code>Stop</code> vs <code>StopAsync</code></td>
+<td>前者停 transport，后者不停</td>
+<td>混用两个接口</td>
+<td>transport 泄漏</td>
+</tr>
+</tbody></table>
+<p><strong>①③④ 是优先修的三条</strong>：① 破坏协议、③ 能被一个空行触发、④ 能让进程直接死。</p>
+<hr>
+<h2 id="十五、索引"><a href="#十五、索引" class="headerlink" title="十五、索引"></a>十五、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Server.h:16</code></td>
+<td><code>MAX_PARSER_ERRORS 50</code></td>
+</tr>
+<tr>
+<td><code>Server.h:30-42</code></td>
+<td>公开接口（Connect &#x2F; Stop &#x2F; OverrideCallback &#x2F; SendNotification）</td>
+</tr>
+<tr>
+<td><code>Server.h:48-71</code></td>
+<td>22 个命令函数声明</td>
+</tr>
+<tr>
+<td><code>Server.h:73</code></td>
+<td><code>functionMap</code></td>
+</tr>
+<tr>
+<td><code>Server.h:75-80</code></td>
+<td>三个原子标志 + verboseLevel_ + parserErrors_ + name_</td>
+</tr>
+<tr>
+<td><code>Server.h:82-90</code></td>
+<td>transport &#x2F; 队列 &#x2F; 锁 &#x2F; cv &#x2F; 双线程</td>
+</tr>
+<tr>
+<td><code>Server.cpp:8-33</code></td>
+<td>构造函数（22 项路由表）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:35-37</code></td>
+<td>析构 → <code>Stop()</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:39-73</code></td>
+<td><code>WriterLoop</code>（drain + 锁外写 + 1ms sleep）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:76-122</code></td>
+<td><code>Connect</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:94-119</code></td>
+<td>主循环（读 &#x2F; 解析 &#x2F; 分发 &#x2F; 写回）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:124-185</code></td>
+<td><code>ConnectAsync</code>（Start 被注释）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:187-208</code></td>
+<td><code>Stop</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:210-230</code></td>
+<td><code>StopAsync</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:232-234</code></td>
+<td><code>RequestStop</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:236-242</code></td>
+<td><code>OverrideCallback</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:244-254</code></td>
+<td><code>SendNotification</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:258-285</code></td>
+<td><code>HandleRequest</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:287-369</code></td>
+<td><code>InitializeCmd</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:371-377</code></td>
+<td><code>PingCmd</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:379-385</code></td>
+<td><code>ResourcesListCmd</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:387-389</code></td>
+<td><code>ResourcesReadCmd</code>（返回 null）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:391-397</code></td>
+<td><code>ToolsListCmd</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:399-414</code></td>
+<td><code>ToolsCallCmd</code>（”请覆盖我”）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:416-424</code></td>
+<td><code>ResourcesSubscribe/Unsubscribe</code>（WARNING + -32601）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:426-432</code></td>
+<td><code>PromptsListCmd</code></td>
+</tr>
+<tr>
+<td><code>Server.cpp:434-436</code></td>
+<td><code>PromptsGetCmd</code>（-32601）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:438-448</code></td>
+<td><code>LoggingSetLevel</code> &#x2F; <code>CompletionComplete</code> &#x2F; <code>RootsList</code>（-32601）</td>
+</tr>
+<tr>
+<td><code>Server.cpp:450-482</code></td>
+<td>9 个 <code>Notification*Cmd</code>（nullptr）</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>三句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">一张表   —— functionMap 22 项，main 覆盖其中 6 项来接插件</span><br><span class="line">两个线程 —— 主循环读、WriterLoop 写，靠 output_mutex_ 协调（但写通知在锁外）</span><br><span class="line">一套命令 —— 5 个真实现、1 个故意报错、6 个空壳、6 个 -32601、9 个 nullptr</span><br></pre></td></tr></table></figure>
+
+<p>它不管协议之外的事：不加载插件、不解析插件返回的内存、不管 HTTP 会话。<strong>正因为不管，才能在三种传输上跑同一套逻辑。</strong></p>
+<p>真正的复杂度不在这些命令里——22 个方法中 15 个只有一三行。复杂度全在 <code>Connect</code> 那 46 行的循环，和 <code>WriterLoop</code> 那 35 行的并发协调上。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/mcp-server/server/">http://example.com/mcp-server/server/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a><a class="post-meta__tags" href="/tags/MCP/">MCP</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/mcp-server/plugin-api/" title="PluginAPI 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">PluginAPI 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin / DestroyPlugin，宿主只从这两个符号进来  这份头文件既是”插件怎么自我介绍”，也是”宿主能问插件什么”。它不包含任何实现，也不引用项目的其他头文件——这一点很关键，见第二节。  一、它在整个项目里的位置123456789101112131415161718192021main.cpp   │ 六个 OverrideCallback   ▼Server ──► functionMap ──► 回调 ──► PluginsLoader::GetPluginsSnapshot()                                         │                            ...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugins-loader/" title="PluginsLoader 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">PluginsLoader 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginsLoader 的职责可以压成一句话：把磁盘上的 .so 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。 理解它要抓住三件事： 123① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交  前两件事决定”插件怎么活起来”，第三件事决定”热插拔为什么不会把请求线程搞崩”。  一、它在整个项目里的位置12345678910111213141516171819                  main.cpp                     │     ┌───────────────┼────────────────┐     │               │                │LoadPlugins     StartWatching    GetPluginsSnapshot     │               │             ...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/mcp-server/sse/" title="SSE 传输：一条长连接顶住两个方向"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">SSE 传输：一条长连接顶住两个方向</div></div><div class="info-2"><div class="info-item-1">src/transport/SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()/Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST /message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET /sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugin-api/" title="PluginAPI 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginAPI 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin / DestroyPlugin，宿主只从这两个符号进来  这份头文件既是”插件怎么自我介绍”，也是”宿主能问插件什么”。它不包含任何实现，也不引用项目的其他头文件——这一点很关键，见第二节。  一、它在整个项目里的位置123456789101112131415161718192021main.cpp   │ 六个 OverrideCallback   ▼Server ──► functionMap ──► 回调 ──► PluginsLoader::GetPluginsSnapshot()                                         │                            ...</div></div></div></a><a class="pagination-related" href="/mcp-server/cmake/" title="CMakeLists 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">CMakeLists 技术文档</div></div><div class="info-2"><div class="info-item-1">CMakeLists.txt 的职责可以压成一句话：它把 6 个 .cpp 变成 1 个可执行文件，再把 5 个 .cpp 变成 5 个共享库。 理解它要区分三个时刻，很多”为什么这样写”的答案都在这个区分里： 123配置期（configure）  CMake 读 CMakeLists，检查工具链、生成 version.h、查依赖、登记目标生成期（generate）   写出 Makefile / build.ninja / compile_commands.json构建期（build）      make/ninja 调编译器，产出 mcp_server 和 5 个 .so  configure_file、find_package、add_subdirectory 发生在配置期；set(CMAKE_CXX_STANDARD 20) 影响的是构建期命令行；而 add_library(... SHARED) 到构建期才真正 gcc -shared。  一、整体结构123456789101112131415161718192021222324252627CMakeLists.txt（...</div></div></div></a><a class="pagination-related" href="/mcp-server/httpstream/" title="HttpStream 传输：单端点、三套通道"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">HttpStream 传输：单端点、三套通道</div></div><div class="info-2"><div class="info-item-1">HttpStreamTransport.cpp 417 行、头文件 79 行，剥掉 CORS 和一堆 if 之后它只解决一件事：把”一次请求一次响应”的 HTTP，伪装成 Server 眼里那个能阻塞 Read()、能随手 Write() 的字节流。  一个端点 /mcp，靠 Method 分流：POST 送消息、GET 收通知、DELETE 杀会话。 一份会话 Mcp-Session-Id，只在 initialize 时生成，之后每个请求都要带回来。 两套出口：response 走 pending_requests_ + promise，notification 走 sse_notifications_ + GET /mcp 的 SSE。 剩下的全是胶水：条件变量、30 秒超时、return true、CORS，以及两个踩过的历史坑。  1234567891011121314                       进程┌──────────────────────────────────────────────────────┐│  Server::Connect 主循环...</div></div></div></a><a class="pagination-related" href="/mcp-server/base64/" title="MCPBuilder 中的 Base64 详解"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">MCPBuilder 中的 Base64 详解</div></div><div class="info-2"><div class="info-item-1">MCPBuilder::ImageContent &#x2F; AudioContent 做的事可以压成一句话：把一串二进制字节，变成能塞进 JSON 的可打印文本。 12345678static json ImageContent(const std::vector&lt;uint8_t&gt;&amp; data, const std::string&amp; mimeType) &#123;    auto b64 = base64::encode_into&lt;std::string&gt;(data.begin(), data.end());    return json::object(&#123;        &#123;&quot;type&quot;,     &quot;image&quot;&#125;,        &#123;&quot;mimeType&quot;, mimeType&#125;,        &#123;&quot;data&quot;,     b64&#125;    &#125;);&#125;  五行代码，背后是三个问...</div></div></div></a><a class="pagination-related" href="/mcp-server/main/" title="main 函数与整个项目串联"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">main 函数与整个项目串联</div></div><div class="info-2"><div class="info-item-1">src/main.cpp 一共 357 行，但去掉 include、两个全局对象和六个回调 lambda 之后，真正的”骨架”只有八段，源码里用一排 ==== 注释把它们切开了。理解 main 的最好方式：它不做协议、不解析 JSON-RPC、不拼响应，只负责把四个零件按正确顺序装到一起，然后把控制权交给 server-&gt;Connect()。123456789101112131415      ┌──────────────────────────────────────────┐      │              main.cpp（装配线）           │      │  选传输 → 建日志 → 装插件 → 挂回调 → 阻塞 │      └───┬──────────────┬──────────────┬────────┘          │              │              │┌─────────▼───┐  ┌───────▼──────┐  ┌────▼─────────┐│  Transport  │  │    Serv...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E6%95%B4%E4%B8%AA%E9%A1%B9%E7%9B%AE%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">1.</span> <span class="toc-text">一、它在整个项目里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%88%90%E5%91%98%E5%9C%B0%E5%9B%BE%EF%BC%9A13-%E4%B8%AA%E6%88%90%E5%91%98%E7%9A%84%E8%81%8C%E8%B4%A3"><span class="toc-number">2.</span> <span class="toc-text">二、成员地图：13 个成员的职责</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E7%BA%BF%E7%A8%8B%E6%A8%A1%E5%9E%8B"><span class="toc-number">3.</span> <span class="toc-text">三、线程模型</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E6%9E%84%E9%80%A0%E5%87%BD%E6%95%B0%E4%B8%8E%E6%9E%90%E6%9E%84"><span class="toc-number">4.</span> <span class="toc-text">四、构造函数与析构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-Server-Server-%EF%BC%88Server-cpp-8%EF%BC%89"><span class="toc-number">4.1.</span> <span class="toc-text">4.1 Server::Server()（Server.cpp:8）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-Server-Server-%EF%BC%88Server-cpp-35%EF%BC%89"><span class="toc-number">4.2.</span> <span class="toc-text">4.2 Server::~Server()（Server.cpp:35）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81WriterLoop%EF%BC%88Server-cpp-39%EF%BC%89"><span class="toc-number">5.</span> <span class="toc-text">五、WriterLoop（Server.cpp:39）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81Connect%EF%BC%88Server-cpp-76%EF%BC%89"><span class="toc-number">6.</span> <span class="toc-text">六、Connect（Server.cpp:76）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81ConnectAsync%EF%BC%88Server-cpp-124%EF%BC%89"><span class="toc-number">7.</span> <span class="toc-text">七、ConnectAsync（Server.cpp:124）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81Stop-StopAsync-RequestStop"><span class="toc-number">8.</span> <span class="toc-text">八、Stop &#x2F; StopAsync &#x2F; RequestStop</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#8-1-Stop%EF%BC%88Server-cpp-187%EF%BC%89"><span class="toc-number">8.1.</span> <span class="toc-text">8.1 Stop（Server.cpp:187）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-2-StopAsync%EF%BC%88Server-cpp-210%EF%BC%89"><span class="toc-number">8.2.</span> <span class="toc-text">8.2 StopAsync（Server.cpp:210）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-3-RequestStop%EF%BC%88Server-cpp-232%EF%BC%89"><span class="toc-number">8.3.</span> <span class="toc-text">8.3 RequestStop（Server.cpp:232）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81OverrideCallback%EF%BC%88Server-cpp-236%EF%BC%89"><span class="toc-number">9.</span> <span class="toc-text">九、OverrideCallback（Server.cpp:236）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81SendNotification%EF%BC%88Server-cpp-244%EF%BC%89"><span class="toc-number">10.</span> <span class="toc-text">十、SendNotification（Server.cpp:244）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81HandleRequest%EF%BC%88Server-cpp-258%EF%BC%89"><span class="toc-number">11.</span> <span class="toc-text">十一、HandleRequest（Server.cpp:258）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%BA%8C%E3%80%8122-%E4%B8%AA%E5%91%BD%E4%BB%A4%E5%87%BD%E6%95%B0%E9%80%90%E4%B8%AA%E8%AE%B2"><span class="toc-number">12.</span> <span class="toc-text">十二、22 个命令函数逐个讲</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#12-1-InitializeCmd%EF%BC%88287%EF%BC%89%E2%80%94%E2%80%94%E5%94%AF%E4%B8%80%E2%80%9D%E7%9C%9F%E5%B9%B2%E6%B4%BB%E2%80%9D%E7%9A%84%E9%BB%98%E8%AE%A4%E5%AE%9E%E7%8E%B0"><span class="toc-number">12.1.</span> <span class="toc-text">12.1 InitializeCmd（287）——唯一”真干活”的默认实现</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-2-PingCmd%EF%BC%88371%EF%BC%89"><span class="toc-number">12.2.</span> <span class="toc-text">12.2 PingCmd（371）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-3-ToolsListCmd%EF%BC%88391%EF%BC%89"><span class="toc-number">12.3.</span> <span class="toc-text">12.3 ToolsListCmd（391）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-4-ToolsCallCmd%EF%BC%88399%EF%BC%89%E2%80%94%E2%80%94%E6%9C%80%E5%83%8F%E2%80%9D%E9%94%99%E8%AF%AF%E6%8F%90%E7%A4%BA%E2%80%9D%E7%9A%84%E5%AE%9E%E7%8E%B0"><span class="toc-number">12.4.</span> <span class="toc-text">12.4 ToolsCallCmd（399）——最像”错误提示”的实现</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-5-PromptsListCmd%EF%BC%88426%EF%BC%89"><span class="toc-number">12.5.</span> <span class="toc-text">12.5 PromptsListCmd（426）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-6-PromptsGetCmd%EF%BC%88434%EF%BC%89"><span class="toc-number">12.6.</span> <span class="toc-text">12.6 PromptsGetCmd（434）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-7-ResourcesListCmd%EF%BC%88379%EF%BC%89-ResourcesReadCmd%EF%BC%88387%EF%BC%89"><span class="toc-number">12.7.</span> <span class="toc-text">12.7 ResourcesListCmd（379）&#x2F; ResourcesReadCmd（387）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-8-ResourcesSubscribeCmd%EF%BC%88416%EF%BC%89-ResourcesUnsubscribeCmd%EF%BC%88421%EF%BC%89"><span class="toc-number">12.8.</span> <span class="toc-text">12.8 ResourcesSubscribeCmd（416）&#x2F; ResourcesUnsubscribeCmd（421）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-9-LoggingSetLevelCmd%EF%BC%88438%EF%BC%89-CompletionCompleteCmd%EF%BC%88442%EF%BC%89-RootsListCmd%EF%BC%88446%EF%BC%89"><span class="toc-number">12.9.</span> <span class="toc-text">12.9 LoggingSetLevelCmd（438）&#x2F; CompletionCompleteCmd（442）&#x2F; RootsListCmd（446）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#12-10-%E4%B9%9D%E4%B8%AA-Notification-Cmd%EF%BC%88450%E2%80%93482%EF%BC%89"><span class="toc-number">12.10.</span> <span class="toc-text">12.10 九个 Notification*Cmd（450–482）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%89%E3%80%81%E4%B8%80%E6%AC%A1%E8%B0%83%E7%94%A8%E7%9A%84%E5%AE%8C%E6%95%B4%E6%97%B6%E5%BA%8F"><span class="toc-number">13.</span> <span class="toc-text">十三、一次调用的完整时序</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%80%EF%BC%9Ainitialize"><span class="toc-number">13.1.</span> <span class="toc-text">链路一：initialize</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%BA%8C%EF%BC%9Atools-call%EF%BC%88%E8%A2%AB-main-%E8%A6%86%E7%9B%96%E5%90%8E%EF%BC%89"><span class="toc-number">13.2.</span> <span class="toc-text">链路二：tools&#x2F;call（被 main 覆盖后）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%89%EF%BC%9A%E6%8F%92%E4%BB%B6%E4%B8%BB%E5%8A%A8%E5%8F%91%E9%80%9A%E7%9F%A5"><span class="toc-number">13.3.</span> <span class="toc-text">链路三：插件主动发通知</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E5%9B%9B%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98"><span class="toc-number">14.</span> <span class="toc-text">十四、已知问题</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%BA%94%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">15.</span> <span class="toc-text">十五、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">16.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

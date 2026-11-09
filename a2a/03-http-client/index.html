@@ -1,0 +1,589 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>A2A：HTTP 与 SSE 客户端 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="HttpClient 的职责可以压成一句话：把一次 A2A 调用变成一次 curl_easy_perform，字节在回调里流进来，错误在函数尾部统一收口。 它自己不理解 AgentTask、不拼 JSON-RPC，只做三件事： 123① 登记：URL &#x2F; body &#x2F; 头 &#x2F; 超时 翻译成 CURLOPT_*    → curl_easy_setopt② 收字节：库在传输中反复回调，塞进 stri">
+<meta property="og:type" content="article">
+<meta property="og:title" content="A2A：HTTP 与 SSE 客户端">
+<meta property="og:url" content="http://example.com/a2a/03-http-client/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="HttpClient 的职责可以压成一句话：把一次 A2A 调用变成一次 curl_easy_perform，字节在回调里流进来，错误在函数尾部统一收口。 它自己不理解 AgentTask、不拼 JSON-RPC，只做三件事： 123① 登记：URL &#x2F; body &#x2F; 头 &#x2F; 超时 翻译成 CURLOPT_*    → curl_easy_setopt② 收字节：库在传输中反复回调，塞进 stri">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:36:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.955Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="A2A">
+<meta property="article:tag" content="源码分析">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "A2A：HTTP 与 SSE 客户端",
+  "url": "http://example.com/a2a/03-http-client/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:36:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.955Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/a2a/03-http-client/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'A2A：HTTP 与 SSE 客户端',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">A2A：HTTP 与 SSE 客户端</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">A2A：HTTP 与 SSE 客户端</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:36:00.000Z" title="Created 2026-11-09 09:36:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.955Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/A2A/">A2A</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>HttpClient</code> 的职责可以压成一句话：<strong>把一次 A2A 调用变成一次 <code>curl_easy_perform</code>，字节在回调里流进来，错误在函数尾部统一收口。</strong></p>
+<p>它自己不理解 AgentTask、不拼 JSON-RPC，只做三件事：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">① 登记：URL / body / 头 / 超时 翻译成 CURLOPT_*    → curl_easy_setopt</span><br><span class="line">② 收字节：库在传输中反复回调，塞进 string 或 StreamContext</span><br><span class="line">③ 收口：perform 返回后判错、取状态码、释放句柄</span><br></pre></td></tr></table></figure>
+
+<p>底层是 <strong>libcurl 的 easy 接口</strong>（<code>http_client.cpp:3</code> 的 <code>#include &lt;curl/curl.h&gt;</code>）——不是 httplib、不是 cpr、不是自己写的 socket。三个请求函数全部<strong>同步阻塞</strong>，内部<strong>一个线程都没起</strong>。</p>
+<hr>
+<h2 id="一、它在整个项目里的位置"><a href="#一、它在整个项目里的位置" class="headerlink" title="一、它在整个项目里的位置"></a>一、它在整个项目里的位置</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">  A2AClient                        A2ACardResolver</span><br><span class="line">send_message / get_task              resolve()</span><br><span class="line">send_message_streaming / subscribe       │</span><br><span class="line">       └───────────────┬────────────────┘</span><br><span class="line">                       ▼</span><br><span class="line">                  HttpClient              ← 只有三个动词</span><br><span class="line">         ┌────────────┼────────────┐</span><br><span class="line">         ▼            ▼            ▼</span><br><span class="line">       get()        post()    post_stream()</span><br><span class="line">         └────────────┴────────────┘</span><br><span class="line">                       ▼</span><br><span class="line">                 libcurl easy API</span><br><span class="line">    curl_easy_init / setopt / perform / cleanup → TCP socket</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>调用方</th>
+<th>函数</th>
+<th>干什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>A2ACardResolver::resolve</code>（<code>card_resolver.cpp:44</code>）</td>
+<td><code>get</code></td>
+<td>拉 agent card</td>
+</tr>
+<tr>
+<td><code>A2AClient::send_rpc_request</code>（<code>a2a_client.cpp:41</code>）</td>
+<td><code>post</code></td>
+<td>message&#x2F;send、tasks&#x2F;get、tasks&#x2F;cancel</td>
+</tr>
+<tr>
+<td><code>send_message_streaming</code>（<code>:116</code>）、<code>subscribe_to_task</code>（<code>:170</code>）</td>
+<td><code>post_stream</code></td>
+<td>收 SSE 事件流</td>
+</tr>
+</tbody></table>
+<p>底层能力归属：socket &#x2F; 连接 &#x2F; DNS &#x2F; TLS &#x2F; 拼报文 &#x2F; 写 <code>Content-Length</code> &#x2F; <strong>解 <code>Transfer-Encoding: chunked</code></strong> 全由 libcurl 完成；跟 302 也是 libcurl，但<strong>只有 <code>get</code> 开了</strong>；<strong>只有 SSE 分帧是本项目自己写的</strong>（见第四节）。而<strong>连接复用是完全没有的</strong>：没有 <code>CURLSH</code>&#x2F;<code>CURLOPT_SHARE</code>、没有 multi handle，每个请求 <code>curl_easy_init</code> → <code>curl_easy_cleanup</code>，连接随句柄一起销毁，所以每次请求都要重做一次 TCP + TLS 握手。</p>
+<p>关于 chunked 要说得准确：源码里<strong>没有任何 chunked 相关代码</strong>，但这不算 bug——libcurl 会在写回调之前剥掉 chunk 帧。<strong>代码依赖了这一点，却一行注释都没写</strong>，这是阅读时的第一个隐性前提。</p>
+<h3 id="全局初始化的单例"><a href="#全局初始化的单例" class="headerlink" title="全局初始化的单例"></a>全局初始化的单例</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:174-192</span></span><br><span class="line"><span class="function"><span class="type">static</span> CurlGlobalInit&amp; <span class="title">getInstance</span><span class="params">()</span> </span>&#123; <span class="type">static</span> CurlGlobalInit instance; <span class="keyword">return</span> instance; &#125;</span><br><span class="line"><span class="built_in">CurlGlobalInit</span>()  &#123; <span class="built_in">curl_global_init</span>(CURL_GLOBAL_DEFAULT); &#125;   <span class="comment">// :186</span></span><br><span class="line">~<span class="built_in">CurlGlobalInit</span>() &#123; <span class="built_in">curl_global_cleanup</span>(); &#125;                   <span class="comment">// :190</span></span><br><span class="line"><span class="comment">// http_client.cpp:199 —— Impl 构造时&quot;叫醒&quot;它</span></span><br></pre></td></tr></table></figure>
+
+<p><code>curl_global_init</code> 要求整个进程只调一次且非线程安全，C++11 的 magic static 正好满足。<strong>不这么写会怎样</strong>：若每个 <code>HttpClient</code> 构造就 init、析构就 cleanup，A2AClient 和 A2ACardResolver 各持一个时，后者的清理会拆掉前者正在用的全局状态，表现为随机 SSL 失败或 <code>CURLE_FAILED_INIT</code>。代价是 cleanup 挂在静态析构上——若有别的全局对象在析构里发请求，就会用到已清理的 libcurl。</p>
+<hr>
+<h2 id="二、Impl-与对象生命周期"><a href="#二、Impl-与对象生命周期" class="headerlink" title="二、Impl 与对象生命周期"></a>二、<code>Impl</code> 与对象生命周期</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:195-216</span></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">HttpClient</span>::Impl &#123;                 <span class="comment">// Impl() : timeout_(120L) &#123; CurlGlobalInit::getInstance(); &#125;</span></span><br><span class="line"><span class="keyword">public</span>:</span><br><span class="line">    <span class="type">long</span> timeout_;</span><br><span class="line">    std::map&lt;std::string, std::string&gt; headers_;</span><br><span class="line">&#125;;</span><br><span class="line">HttpClient::<span class="built_in">HttpClient</span>() : <span class="built_in">impl_</span>(std::<span class="built_in">make_unique</span>&lt;Impl&gt;()) &#123;&#125;</span><br><span class="line">HttpClient::~<span class="built_in">HttpClient</span>() = <span class="keyword">default</span>;     <span class="comment">// 移动构造/赋值均为 = default</span></span><br></pre></td></tr></table></figure>
+
+<p>PIMPL 把 <code>curl/curl.h</code> 关在 cpp 里，头文件只留 <code>class Impl; std::unique_ptr&lt;Impl&gt; impl_;</code>（<code>hpp:73-75</code>），上层编译不需要 curl 的 include 路径。禁止拷贝、允许移动（<code>hpp:32-35</code>）：<code>impl_</code> 是 <code>unique_ptr</code>，拷贝本来也编译不过，<code>= delete</code> 只是把错误提前到声明处。</p>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>保存什么</th>
+<th>生命周期</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>unique_ptr&lt;Impl&gt;</code></td>
+<td><code>timeout_</code>、<code>headers_</code></td>
+<td>与 <code>HttpClient</code> 同生共死</td>
+</tr>
+<tr>
+<td><code>CURL*</code> &#x2F; <code>curl_slist*</code></td>
+<td>单次请求的状态与头链表</td>
+<td><code>curl_easy_init</code> → <code>curl_easy_cleanup</code></td>
+</tr>
+<tr>
+<td><code>response_body</code></td>
+<td>普通响应的全部字节</td>
+<td>请求函数栈上</td>
+</tr>
+<tr>
+<td><code>StreamContext ctx</code></td>
+<td>残片缓冲、回调地址、<code>last_error</code></td>
+<td><code>post_stream</code> 栈上</td>
+</tr>
+</tbody></table>
+<p><strong>这里藏着一个并发前提</strong>：<code>timeout_</code> 和 <code>headers_</code> 是实例级共享状态，<code>get</code>&#x2F;<code>post</code> 读、<code>add_header</code>&#x2F;<code>set_timeout</code> 写，<strong>没有任何锁</strong>。</p>
+<hr>
+<h2 id="三、普通请求：一次-sync-调用的完整解剖"><a href="#三、普通请求：一次-sync-调用的完整解剖" class="headerlink" title="三、普通请求：一次 sync 调用的完整解剖"></a>三、普通请求：一次 sync 调用的完整解剖</h2><h3 id="write-callback：字节落在哪"><a href="#write-callback：字节落在哪" class="headerlink" title="write_callback：字节落在哪"></a><code>write_callback</code>：字节落在哪</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:10-15</span></span><br><span class="line"><span class="function"><span class="type">static</span> <span class="type">size_t</span> <span class="title">write_callback</span><span class="params">(<span class="type">void</span>* contents, <span class="type">size_t</span> size, <span class="type">size_t</span> nmemb, <span class="type">void</span>* userp)</span> </span>&#123;</span><br><span class="line">    <span class="type">size_t</span> total_size = size * nmemb;</span><br><span class="line">    std::string* response = <span class="built_in">static_cast</span>&lt;std::string*&gt;(userp);</span><br><span class="line">    response-&gt;<span class="built_in">append</span>(<span class="built_in">static_cast</span>&lt;<span class="type">char</span>*&gt;(contents), total_size);</span><br><span class="line">    <span class="keyword">return</span> total_size;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>四个约定：<code>size * nmemb</code> 才是字节数（只写 <code>size</code> 会丢掉 <code>nmemb-1</code> 份）；<code>append(ptr, len)</code> 按长度追加不找 <code>\0</code>（当 C 字符串读会截断或越界）；<code>static_cast&lt;string*&gt;(userp)</code> 还原调用方登记的地址（类型不匹配 &#x3D; UB）；<code>return total_size</code> 表示”这些字节我消费了”（返回别的值 → <code>CURLE_WRITE_ERROR</code>）。<code>contents</code> 只在本次回调期间有效，必须复制出去，不能存指针。</p>
+<h3 id="get：配置-→-perform-→-取状态码-→-清理"><a href="#get：配置-→-perform-→-取状态码-→-清理" class="headerlink" title="get：配置 → perform → 取状态码 → 清理"></a><code>get</code>：配置 → perform → 取状态码 → 清理</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:218-241</span></span><br><span class="line">CURL* curl = <span class="built_in">curl_easy_init</span>();</span><br><span class="line"><span class="keyword">if</span> (!curl) <span class="keyword">throw</span> <span class="built_in">A2AException</span>(<span class="string">&quot;Failed to initialize CURL&quot;</span>, ErrorCode::InternalError);</span><br><span class="line"></span><br><span class="line">std::string response_body;</span><br><span class="line">HttpResponse response;</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_URL, url.<span class="built_in">c_str</span>());</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_WRITEFUNCTION, write_callback);</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_WRITEDATA, &amp;response_body);      <span class="comment">// 与上一行成对</span></span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_TIMEOUT, impl_-&gt;timeout_);</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_FOLLOWLOCATION, <span class="number">1L</span>);             <span class="comment">// 只有 get 有</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">struct</span> <span class="title class_">curl_slist</span>* header_list = <span class="literal">nullptr</span>;</span><br><span class="line"><span class="keyword">for</span> (<span class="type">const</span> <span class="keyword">auto</span>&amp; [key, value] : impl_-&gt;headers_) &#123;</span><br><span class="line">    std::string header = key + <span class="string">&quot;: &quot;</span> + value;</span><br><span class="line">    header_list = <span class="built_in">curl_slist_append</span>(header_list, header.<span class="built_in">c_str</span>());  <span class="comment">// 接返回值！</span></span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">if</span> (header_list) <span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_HTTPHEADER, header_list);</span><br></pre></td></tr></table></figure>
+
+<p><code>WRITEFUNCTION</code> 和 <code>WRITEDATA</code> 是<strong>一对</strong>：前者说”调哪个函数”，后者说”这个函数拿哪份状态”。只设前者，<code>userp</code> 是空指针，<code>static_cast</code> 之后一 append 就崩。<code>curl_slist_append</code> <strong>返回新的链表头</strong>，必须接收返回值——丢掉返回值是最常见的头链表 bug（只会加进第一个节点）。<code>header</code> 是循环内临时对象，但库内部会复制，所以它析构不影响链表。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:243-263</span></span><br><span class="line">CURLcode res = <span class="built_in">curl_easy_perform</span>(curl);                     <span class="comment">// ★ 唯一花时间的行</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (res != CURLE_OK) &#123;</span><br><span class="line">    <span class="built_in">curl_slist_free_all</span>(header_list);</span><br><span class="line">    <span class="built_in">curl_easy_cleanup</span>(curl);</span><br><span class="line">    <span class="keyword">throw</span> <span class="built_in">A2AException</span>(std::<span class="built_in">string</span>(<span class="string">&quot;CURL error: &quot;</span>) + <span class="built_in">curl_easy_strerror</span>(res),</span><br><span class="line">                       ErrorCode::InternalError);</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">long</span> status_code;                                           <span class="comment">// ← 未初始化</span></span><br><span class="line"><span class="built_in">curl_easy_getinfo</span>(curl, CURLINFO_RESPONSE_CODE, &amp;status_code);   <span class="comment">// ← 返回值未检查</span></span><br><span class="line">response.status_code = <span class="built_in">static_cast</span>&lt;<span class="type">int</span>&gt;(status_code);</span><br><span class="line">response.body = response_body;                              <span class="comment">// 一次完整拷贝</span></span><br><span class="line"></span><br><span class="line"><span class="built_in">curl_slist_free_all</span>(header_list);</span><br><span class="line"><span class="built_in">curl_easy_cleanup</span>(curl);</span><br><span class="line"><span class="keyword">return</span> response;</span><br></pre></td></tr></table></figure>
+
+<p><strong><code>perform</code> 是唯一花时间的一行</strong>：DNS、连接、TLS、等响应、收 body 全在这。它返回之前调用线程不往下走，写回调也在这条调用链里被反复调用。</p>
+<p><strong>资源释放是手工的、写了两遍</strong>（错误分支一次、成功分支一次）。必须逐个分支核对，不能只看末尾有 <code>cleanup</code> 就认为全覆盖——今天两条路径都对，加第三个分支（比如重试）就容易漏。</p>
+<p><strong>HTTP 404 不抛异常</strong>：<code>CURLE_OK</code> 只代表传输完成，状态码再难看也是合法响应。判断留给 <code>A2AClient</code>（<code>a2a_client.cpp:48-53</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (!http_response.<span class="built_in">is_success</span>()) <span class="keyword">throw</span> <span class="built_in">A2AException</span>(<span class="string">&quot;HTTP request failed: &quot;</span> +</span><br><span class="line">    std::<span class="built_in">to_string</span>(http_response.status_code), ErrorCode::InternalError);</span><br></pre></td></tr></table></figure>
+
+<p>分工是对的：<code>HttpClient</code> 只报事实，<code>A2AClient</code> 才知道”非 2xx 对 A2A 意味着失败”。</p>
+<h3 id="post：body-指针为什么能活到-perform-结束"><a href="#post：body-指针为什么能活到-perform-结束" class="headerlink" title="post：body 指针为什么能活到 perform 结束"></a><code>post</code>：body 指针为什么能活到 perform 结束</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:277-294</span></span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_POST, <span class="number">1L</span>);</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_POSTFIELDS, body.<span class="built_in">c_str</span>());       <span class="comment">// 不复制，只存指针</span></span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_POSTFIELDSIZE, body.<span class="built_in">length</span>());   <span class="comment">// 必须配</span></span><br><span class="line">header_list = <span class="built_in">curl_slist_append</span>(header_list, (<span class="string">&quot;Content-Type: &quot;</span> + content_type).<span class="built_in">c_str</span>());</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_HTTPHEADER, header_list);        <span class="comment">// 后面还拼 impl_-&gt;headers_</span></span><br></pre></td></tr></table></figure>
+
+<p><code>POSTFIELDS</code> <strong>不复制</strong> body，只存指针，所以必须配 <code>POSTFIELDSIZE</code>——顺带避免 libcurl 用 <code>strlen</code> 扫描，body 里带 <code>\0</code> 也不会被截断。指针能活到 <code>perform</code> 结束，是因为 <code>body</code> 是这个函数的 <code>const std::string&amp;</code> 参数，实参是上层栈上的 <code>request_json</code>（<code>a2a_client.cpp:38</code>），同步调用返回前不会析构。<strong>这层安全性完全依赖”同步”这个前提</strong>，改成异步立刻悬空。</p>
+<p><code>get</code> 与 <code>post</code> 只差三处：<code>CURLOPT_POST</code>&#x2F;body、<code>Content-Type</code> 的来源（<code>post</code> 有默认参数 <code>application/json</code>，<code>hpp:47</code>）、以及 <strong><code>FOLLOWLOCATION</code> 只有 <code>get</code> 设</strong>。最后这点是真差异：POST 收到 301&#x2F;302 时 <code>get</code> 会跟过去、<code>post</code> 不会，它把 3xx 响应体原样返回，上层看到 <code>is_success()==false</code> 抛 <code>HTTP request failed: 302</code>。A2A 服务端一般不重定向 POST，所以没暴露成故障；<code>get</code> 也没设 <code>CURLOPT_MAXREDIRS</code>，重定向上限交给 libcurl 默认值。</p>
+<hr>
+<h2 id="四、SSE-分帧：双换行是唯一的分隔符"><a href="#四、SSE-分帧：双换行是唯一的分隔符" class="headerlink" title="四、SSE 分帧：双换行是唯一的分隔符"></a>四、SSE 分帧：双换行是唯一的分隔符</h2><h3 id="StreamContext：跨回调的状态"><a href="#StreamContext：跨回调的状态" class="headerlink" title="StreamContext：跨回调的状态"></a><code>StreamContext</code>：跨回调的状态</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:23-26</span></span><br><span class="line"><span class="keyword">struct</span> <span class="title class_">StreamContext</span> &#123;</span><br><span class="line">    std::function&lt;<span class="type">void</span>(<span class="type">const</span> std::string&amp;)&gt;* callback;   <span class="comment">// 指向 post_stream 的按值参数</span></span><br><span class="line">    std::string buffer;      <span class="comment">// 累积缓冲区，存储不完整的事件数据</span></span><br><span class="line">    std::string last_error;  <span class="comment">// 存储最后一个错误</span></span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+
+<p>普通请求的 <code>userp</code> 是个 <code>string*</code>，够用。流式不行，因为**”一个事件”和”一次回调”不是一回事**：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">网络分片（libcurl 想给多少给多少）</span><br><span class="line">  chunk1: data: &#123;&quot;id&quot;:</span><br><span class="line">  chunk2: 1&#125;\n\ndata: &#123;&quot;id&quot;:2&#125;\n\n</span><br><span class="line">                   ↑ 应用层的&quot;事件&quot;边界在这里，与 chunk 边界无关</span><br></pre></td></tr></table></figure>
+
+<p>所以要有个东西活在两次回调之间把残片攒着——那就是 <code>buffer</code>。<code>callback</code> 存<strong>指针</strong>（<code>:330</code> 的 <code>ctx.callback = &amp;callback;</code>）：<code>callback</code> 是 <code>post_stream</code> 的按值参数，<code>ctx</code> 是它的局部变量，两者同域，<code>perform</code> 返回前都活着。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:166-171 —— 两行胶水，把&quot;网络分片&quot;挡在 process_chunk 之外</span></span><br><span class="line"><span class="keyword">auto</span>* ctx = <span class="built_in">static_cast</span>&lt;StreamContext*&gt;(userp);</span><br><span class="line">ctx-&gt;<span class="built_in">process_chunk</span>(<span class="built_in">static_cast</span>&lt;<span class="type">const</span> <span class="type">char</span>*&gt;(contents), size * nmemb);</span><br><span class="line"><span class="keyword">return</span> size * nmemb;</span><br></pre></td></tr></table></figure>
+
+<h3 id="process-chunk：增量缓冲与粘包处理"><a href="#process-chunk：增量缓冲与粘包处理" class="headerlink" title="process_chunk：增量缓冲与粘包处理"></a><code>process_chunk</code>：增量缓冲与粘包处理</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:112-145</span></span><br><span class="line">buffer.<span class="built_in">append</span>(data, size);</span><br><span class="line"><span class="type">size_t</span> pos = <span class="number">0</span>;</span><br><span class="line"><span class="keyword">while</span> (pos &lt; buffer.<span class="built_in">size</span>()) &#123;</span><br><span class="line">    <span class="type">size_t</span> event_end = buffer.<span class="built_in">find</span>(<span class="string">&quot;\n\n&quot;</span>, pos);                    <span class="comment">// ① 找边界</span></span><br><span class="line">    <span class="keyword">if</span> (event_end == std::string::npos) <span class="keyword">break</span>;                     <span class="comment">//    没找到，残片留着</span></span><br><span class="line">    std::string event = buffer.<span class="built_in">substr</span>(pos, event_end - pos + <span class="number">1</span>);   <span class="comment">// ② 只含第一个 \n</span></span><br><span class="line">    <span class="keyword">if</span> (<span class="built_in">find_valid_utf8_end</span>(event) == event.<span class="built_in">length</span>())              <span class="comment">// ③ 尾部检查</span></span><br><span class="line">        <span class="built_in">safe_callback</span>(event);</span><br><span class="line">    pos = event_end + <span class="number">2</span>;                                           <span class="comment">// ④ 跳两个换行</span></span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">if</span> (pos &lt; buffer.<span class="built_in">size</span>()) buffer = buffer.<span class="built_in">substr</span>(pos);              <span class="comment">// ⑤ 尾巴搬回开头</span></span><br><span class="line"><span class="keyword">else</span>                     buffer.<span class="built_in">clear</span>();</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">第一次回调：data: &#123;&quot;n&quot;:</span><br><span class="line">  append → buffer = &quot;data: &#123;\&quot;n\&quot;:&quot;</span><br><span class="line">  find(&quot;\n\n&quot;) → npos → break</span><br><span class="line">  buffer = buffer.substr(0)            ← 原样保留，用户回调一次都没触发</span><br><span class="line"></span><br><span class="line">第二次回调：1&#125;\n\ndata: &#123;&quot;n&quot;:2&#125;\n\n</span><br><span class="line">  append → &quot;data: &#123;\&quot;n\&quot;:1&#125;\n\ndata: &#123;\&quot;n\&quot;:2&#125;\n\n&quot;</span><br><span class="line">  find(&quot;\n\n&quot;,0)  → 命中于 13 → event = &quot;data: &#123;\&quot;n\&quot;:1&#125;\n&quot;  → 回调第 1 次，pos = 15</span><br><span class="line">  find(&quot;\n\n&quot;,15) → 命中于 28 → event = &quot;data: &#123;\&quot;n\&quot;:2&#125;\n&quot;  → 回调第 2 次，pos = 30</span><br><span class="line">  pos == size(30) → clear()</span><br></pre></td></tr></table></figure>
+
+<p><code>pos</code> 是<strong>本次调用的局部游标</strong>，<code>buffer</code> 是<strong>跨调用存活的状态</strong>。每次 <code>substr</code> 之后游标归零重来，所以 <code>pos</code> 不需要存进 <code>StreamContext</code>——第一次读很容易以为漏了成员变量。</p>
+<p><code>substr(pos, event_end - pos + 1)</code> 截到第一个 <code>\n</code> 为止，<strong>含 <code>data: </code> 前缀</strong>：输入 <code>data: &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,...&#125;\n\n</code>，交付的是 <code>data: &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,...&#125;\n</code>，<strong>不是解析好的 JSON</strong>。上层若直接 <code>json::parse(event)</code>，会在第一个 <code>d</code> 上失败。这也是 <code>A2AClient::send_message_streaming</code> 只把 <code>callback</code> 原样透传的原因（<code>a2a_client.cpp:116-121</code>）——<strong>解包这一步目前没人做</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>SSE 规范里的东西</th>
+<th>支持吗</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>\n\n</code> 分隔事件</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>\r\n\r\n</code> 分隔（CRLF）</td>
+<td>❌ 找不到分隔符，整条流攒到 flush</td>
+</tr>
+<tr>
+<td>剥离 <code>data:</code> &#x2F; 多行 <code>data:</code> 合并 &#x2F; <code>event:</code>、<code>id:</code>、<code>retry:</code>、<code>:</code> 注释行</td>
+<td>❌ 原样传出，每行当独立事件</td>
+</tr>
+</tbody></table>
+<p>只在<strong>服务端严格发 <code>data: ...\n\n</code></strong> 的前提下工作。这是本模块最大的假设，也是最该写进注释却没写的假设。</p>
+<hr>
+<h2 id="五、两个”看起来在防护、实际没防住”的函数"><a href="#五、两个”看起来在防护、实际没防住”的函数" class="headerlink" title="五、两个”看起来在防护、实际没防住”的函数"></a>五、两个”看起来在防护、实际没防住”的函数</h2><h3 id="find-valid-utf8-end：只回答末尾那-4-个字节"><a href="#find-valid-utf8-end：只回答末尾那-4-个字节" class="headerlink" title="find_valid_utf8_end：只回答末尾那 4 个字节"></a><code>find_valid_utf8_end</code>：只回答末尾那 4 个字节</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:32-90（四种分支原为 if-else，此处合并等价表达）</span></span><br><span class="line"><span class="type">size_t</span> check_start = (len &gt; <span class="number">4</span>) ? len - <span class="number">4</span> : <span class="number">0</span>;     <span class="comment">// 最多倒查 4 字节</span></span><br><span class="line"><span class="keyword">for</span> (<span class="type">size_t</span> i = len; i &gt; check_start; ) &#123;</span><br><span class="line">    i--;</span><br><span class="line">    <span class="type">unsigned</span> <span class="type">char</span> c = <span class="built_in">static_cast</span>&lt;<span class="type">unsigned</span> <span class="type">char</span>&gt;(str[i]);</span><br><span class="line">    <span class="keyword">if</span>      ((c &amp; <span class="number">0x80</span>) == <span class="number">0</span>)    <span class="keyword">return</span> len;                  <span class="comment">// ASCII，全算有效</span></span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> ((c &amp; <span class="number">0xC0</span>) == <span class="number">0x80</span>) <span class="keyword">continue</span>;                    <span class="comment">// 10xxxxxx，继续找起始字节</span></span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> ((c &amp; <span class="number">0xE0</span>) == <span class="number">0xC0</span>) <span class="built_in">return</span> (len - i &gt;= <span class="number">2</span>) ? len : i;</span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> ((c &amp; <span class="number">0xF0</span>) == <span class="number">0xE0</span>) <span class="built_in">return</span> (len - i &gt;= <span class="number">3</span>) ? len : i;</span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> ((c &amp; <span class="number">0xF8</span>) == <span class="number">0xF0</span>) <span class="built_in">return</span> (len - i &gt;= <span class="number">4</span>) ? len : i;</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">return</span> len;</span><br></pre></td></tr></table></figure>
+
+<p>位掩码逐层收窄：<code>0x80</code> 判最高位 → ASCII；<code>0xC0</code> 判 <code>10xxxxxx</code> → 后续字节；<code>0xE0</code>&#x2F;<code>0xF0</code>&#x2F;<code>0xF8</code> 分别认 2&#x2F;3&#x2F;4 字节起始。<strong>它只倒着看最后 4 个字节</strong>：末尾是 <code>&#125;</code>、<code>&quot;</code>、<code>\n</code> 这类 ASCII 就立刻 <code>return len</code>，<strong>前面就算有半截多字节字符也照样通过</strong>。而 <code>process_chunk</code> 交付的 <code>event</code> 结尾必然是 <code>\n</code>（第 126 行截到第一个换行）——<strong>这个检查在正常循环里恒为真，属于纯粹空转</strong>。它也不是 UTF-8 校验器：不验证后续字节取值、不检查 overlong 编码、不检查代理区、不遍历全串。注释写的”验证 UTF-8 完整性”（第 128 行）实际只是”看一眼尾巴”。</p>
+<h3 id="safe-callback：异常在这里被吃掉"><a href="#safe-callback：异常在这里被吃掉" class="headerlink" title="safe_callback：异常在这里被吃掉"></a><code>safe_callback</code>：异常在这里被吃掉</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:95-104</span></span><br><span class="line"><span class="function"><span class="type">void</span> <span class="title">safe_callback</span><span class="params">(<span class="type">const</span> std::string&amp; data)</span> </span>&#123;</span><br><span class="line">    <span class="keyword">try</span>   &#123; (*callback)(data); &#125;                       <span class="comment">// 解引用指针调 operator()</span></span><br><span class="line">    <span class="built_in">catch</span> (<span class="type">const</span> std::exception&amp; e) &#123; last_error = e.<span class="built_in">what</span>(); &#125;   <span class="comment">// 记录，不传播</span></span><br><span class="line">    <span class="built_in">catch</span> (...)                     &#123; last_error = <span class="string">&quot;Unknown exception in callback&quot;</span>; &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>两个 catch 都<strong>没有 rethrow</strong>，函数正常返回，<code>process_chunk</code> 继续处理下一个事件，<code>stream_callback</code> 返回 <code>total_size</code>，libcurl 认为一切正常。<code>last_error</code> 写进 <code>StreamContext</code> 之后——<strong>没有任何地方读它</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">用户回调抛异常 → safe_callback catch → last_error = e.what()</span><br><span class="line">  ▼ process_chunk 继续循环 → stream_callback return total_size → libcurl 继续收数据</span><br><span class="line">  ▼ perform 返回 CURLE_OK → post_stream 不查 ctx.last_error → 正常返回 → 上层以为成功了</span><br></pre></td></tr></table></figure>
+
+<p>「记录错误但不传播」的注释说的是真的，只是记录下来的错误最后进了 &#x2F;dev&#x2F;null。对照 <code>JsonRpcResponse::from_json</code> 的 catch（那边转成 <code>A2AException</code> 往上抛）——同样是 <code>catch</code>，控制流的终点完全不同。<strong>读错误处理必须追到 catch 的最后一行</strong>。</p>
+<hr>
+<h2 id="六、post-stream：超时策略切换与-flush-时机"><a href="#六、post-stream：超时策略切换与-flush-时机" class="headerlink" title="六、post_stream：超时策略切换与 flush 时机"></a>六、<code>post_stream</code>：超时策略切换与 flush 时机</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:319-343</span></span><br><span class="line">StreamContext ctx;</span><br><span class="line">ctx.callback = &amp;callback;</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_WRITEFUNCTION, stream_callback);</span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_WRITEDATA, &amp;ctx);      <span class="comment">// 上下文而非 callback</span></span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_TIMEOUT, <span class="number">0L</span>);          <span class="comment">// 禁用总超时</span></span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_LOW_SPEED_LIMIT, <span class="number">1L</span>);  <span class="comment">// 最低速度 1 byte/s</span></span><br><span class="line"><span class="built_in">curl_easy_setopt</span>(curl, CURLOPT_LOW_SPEED_TIME, <span class="number">60L</span>);  <span class="comment">// 60秒内低于最低速度则超时</span></span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th><code>get</code> &#x2F; <code>post</code></th>
+<th><code>post_stream</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>CURLOPT_TIMEOUT</code></td>
+<td><code>impl_-&gt;timeout_</code>（默认 120 秒）</td>
+<td><strong><code>0L</code>，禁用</strong></td>
+</tr>
+<tr>
+<td><code>LOW_SPEED_LIMIT</code> &#x2F; <code>LOW_SPEED_TIME</code></td>
+<td>不设</td>
+<td><code>1</code> byte&#x2F;s &#x2F; <code>60</code> 秒</td>
+</tr>
+<tr>
+<td><code>CURLOPT_CONNECTTIMEOUT</code></td>
+<td>不设（libcurl 默认）</td>
+<td>不设（libcurl 默认）</td>
+</tr>
+</tbody></table>
+<p>为什么必须这么改：SSE 是<strong>长连接</strong>，服务端可能在两个事件之间停 30 秒（模型在思考），总超时 120 秒会把正常的长任务砍断。低速判定回答的是另一个问题——“<strong>是不是彻底没动静了</strong>“。</p>
+<p><strong><code>impl_-&gt;timeout_</code> 在这条路径上根本没被读</strong>，所以 <code>A2AClient::set_timeout</code>（<code>a2a_client.cpp:178-180</code>）对流式调用<strong>完全无效</strong>。另外 <code>CONNECTTIMEOUT</code> 三条路径都没设：普通请求有 <code>TIMEOUT=120</code> 兜住连接阶段，流式路径 <code>TIMEOUT=0</code>，连接阶段只剩 libcurl 默认值——<strong>代码没把这个值写出来，属于”靠默认值”的行为</strong>。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:345-363</span></span><br><span class="line">header_list = <span class="built_in">curl_slist_append</span>(header_list, (<span class="string">&quot;Content-Type: &quot;</span> + content_type).<span class="built_in">c_str</span>());</span><br><span class="line">header_list = <span class="built_in">curl_slist_append</span>(header_list, <span class="string">&quot;Accept: text/event-stream&quot;</span>);   <span class="comment">// 独有</span></span><br><span class="line">CURLcode res = <span class="built_in">curl_easy_perform</span>(curl);</span><br><span class="line">ctx.<span class="built_in">flush</span>();                                  <span class="comment">// ★ 在检查 res 之前</span></span><br><span class="line"><span class="built_in">curl_slist_free_all</span>(header_list);</span><br><span class="line"><span class="built_in">curl_easy_cleanup</span>(curl);</span><br><span class="line"><span class="keyword">if</span> (res != CURLE_OK) <span class="keyword">throw</span> <span class="built_in">A2AException</span>(std::<span class="built_in">string</span>(<span class="string">&quot;CURL error: &quot;</span>) + <span class="built_in">curl_easy_strerror</span>(res), ...);</span><br></pre></td></tr></table></figure>
+
+<p><code>Accept: text/event-stream</code> 告诉服务端”我要流，别给一次性 JSON”。**<code>ctx.flush()</code> 在检查 <code>res</code> 之前<strong>，这个顺序决定了：正常结束是”flush 交付残片 → 正常返回”，网络中断是”flush 先交付残片 → 再抛异常”。也就是</strong>异常抛出前用户可能已经收到了一条不完整的事件**。上层若”收到就解析”，会先处理半条 JSON、再处理异常，两个失败叠在一起，排查时容易只看到一个。</p>
+<p>**并且 <code>post_stream</code> 没有调用 <code>CURLINFO_RESPONSE_CODE</code>**：服务端返回 <code>401 + &#123;&quot;error&quot;:&quot;unauthorized&quot;&#125;</code> 时，libcurl 仍认为传输成功（<code>CURLE_OK</code>），响应体走 <code>process_chunk</code> 却找不到 <code>\n\n</code>，于是攒在 buffer 里；<code>perform</code> 返回后 <code>flush</code> 把整个 body 当成一条事件交给用户，<code>post_stream</code> 正常返回。</p>
+<p><code>get</code>&#x2F;<code>post</code> 路径上”传输成功 ≠ 业务成功”这条分工，在流式路径上<strong>被跳过了</strong>。</p>
+<h3 id="flush：收尾时规则变了"><a href="#flush：收尾时规则变了" class="headerlink" title="flush：收尾时规则变了"></a><code>flush</code>：收尾时规则变了</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// http_client.cpp:150-162</span></span><br><span class="line"><span class="keyword">if</span> (!buffer.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">    <span class="type">size_t</span> valid_end = <span class="built_in">find_valid_utf8_end</span>(buffer);</span><br><span class="line">    <span class="keyword">if</span> (valid_end &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        std::string valid_data = buffer.<span class="built_in">substr</span>(<span class="number">0</span>, valid_end);</span><br><span class="line">        <span class="keyword">if</span> (!valid_data.<span class="built_in">empty</span>() &amp;&amp; valid_data != <span class="string">&quot;\n&quot;</span>) <span class="built_in">safe_callback</span>(valid_data);</span><br><span class="line">    &#125;</span><br><span class="line">    buffer.<span class="built_in">clear</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>正常循环的规则是”<strong>找到 <code>\n\n</code> 才交付</strong>“，<code>flush</code> 的规则是”<strong>缓冲非空、尾部 UTF-8 过关、内容不是孤立换行，就交付</strong>“。差别落在三种残片上：有残片无 <code>\n\n</code> 时正常循环留着、<code>flush</code> 交付；残片恰为 <code>&quot;\n&quot;</code> 时两者都跳过；尾部 UTF-8 断在中间时 <code>flush</code> 截断后交付前半部分。</p>
+<p>连接断在 <code>data: &#123;&quot;n&quot;:</code> 时的实际走向：<code>perform</code> 返回 <code>CURLE_RECV_ERROR</code> → <code>flush</code> 发现末尾是 ASCII <code>:</code> → <code>safe_callback(&quot;data: &#123;\&quot;n\&quot;:&quot;)</code> 交付<strong>半条 JSON</strong> → 然后才 <code>throw A2AException</code>。</p>
+<p>所以”按事件边界切分、每个回调都是完整事件”的承诺，<strong>只在正常循环里成立，flush 里不成立</strong>。而 <code>flush</code> 之后 <code>buffer.clear()</code> 不保留任何状态，<strong>没有断线重连续传的可能</strong>。</p>
+<hr>
+<h2 id="七、线程模型：零线程"><a href="#七、线程模型：零线程" class="headerlink" title="七、线程模型：零线程"></a>七、线程模型：零线程</h2><p><strong>三个请求函数全部在调用者线程上同步跑完，源码里没有 <code>std::thread</code>、没有 <code>std::async</code>、没有协程、没有 <code>curl_multi_*</code>。</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">调用者线程</span><br><span class="line">  ├─ curl_easy_init() / curl_easy_setopt() × N</span><br><span class="line">  ├─ curl_easy_perform() ─────────────┐  ← 阻塞，几毫秒也可能几分钟</span><br><span class="line">  │      └ libcurl 内部：DNS / connect / TLS</span><br><span class="line">  │        收到数据 → write_callback / stream_callback</span><br><span class="line">  │        └─ 用户 callback 也在这一帧上执行</span><br><span class="line">  ├─ flush()（仅流式） / curl_easy_cleanup()</span><br><span class="line">  └─ return / throw ──────────────────┘</span><br></pre></td></tr></table></figure>
+
+<p>唯一的”后台”可能是 libcurl 编译时启用的 threaded resolver（DNS 线程），但那是库内部实现，源码不可见也不可控。</p>
+<p><strong>推论一：用户回调是同步的，慢回调会卡住接收。</strong> 服务端字节 → libcurl → <code>stream_callback</code> → <code>process_chunk</code> → 用户回调；用户在回调里写文件睡 5 秒，这 5 秒 TCP 接收窗口就不被读取。没有工作队列把”收”和”处理”隔开，重活等于给整条流加背压，严重时触发 TCP 零窗口、服务端超时断开。</p>
+<p><strong>推论二：没有取消机制。</strong> 进入 <code>perform</code> 后调用者无法从外部打断：没有 <code>CURLOPT_XFERINFOFUNCTION</code>&#x2F;<code>CURLOPT_PROGRESSFUNCTION</code> 可返回非 0 中止，没有暴露 <code>CURL*</code> 无法 <code>curl_easy_pause</code>，没有 multi handle 可 <code>remove_handle</code>，也没有停止标志。唯一退出是超时（低速 60 秒）或服务端主动关流。顺带澄清：<code>A2AClient::cancel_task</code>（<code>a2a_client.cpp:141-156</code>）走的是<strong>普通 POST</strong>，语义是”发一条 JSON-RPC 请服务端取消任务”，和”取消这次 HTTP 传输”完全是两件事。</p>
+<hr>
+<h2 id="八、错误如何传播到上层"><a href="#八、错误如何传播到上层" class="headerlink" title="八、错误如何传播到上层"></a>八、错误如何传播到上层</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">错误源                     HttpClient 的动作                      上层看到的</span><br><span class="line">──────────────────────────────────────────────────────────────────────────────</span><br><span class="line">curl_easy_init 返回 NULL → throw A2AException(InternalError) →  &quot;Failed to initialize CURL&quot;</span><br><span class="line">perform 返回 CURLE_*     → throw A2AException(InternalError) →  &quot;CURL error: &lt;strerror&gt;&quot;</span><br><span class="line">HTTP 4xx / 5xx           → 不抛，填进 HttpResponse          →  A2AClient 判 is_success()</span><br><span class="line">body 不是合法 JSON-RPC   → 不管                            →  JsonRpcResponse::from_json 抛</span><br><span class="line">JSON-RPC 含 error 对象   → 不管                            →  throw(static_cast&lt;ErrorCode&gt;(code))</span><br><span class="line">用户回调抛异常           → catch，写 last_error，不抛      →  ★ 上层完全不知道</span><br></pre></td></tr></table></figure>
+
+<p><code>A2AException</code>（<code>exception.hpp:12-54</code>）继承 <code>std::runtime_error</code>，带 <code>ErrorCode</code> 和可选 <code>request_id</code>；<code>ErrorCode</code> 是 <code>enum class : int32_t</code>（<code>error_code.hpp:10-24</code>）。</p>
+<p><strong>① 只会抛一种错误码。</strong> 超时、DNS 失败、连接被拒、TLS 证书错、写到一半断流，<strong>全是 <code>ErrorCode::InternalError</code>（-32603）</strong>，区分只存在于 message 字符串里。<code>CURLcode</code> 被 <code>curl_easy_strerror</code> 翻译掉之后就丢了，<strong>没有 <code>CURLE_OPERATION_TIMEDOUT</code> 这类可编程判别的信号</strong>——上层想”超时就重试、连接失败就换节点”，只能去 grep 字符串。</p>
+<p><strong>② 没有重试。</strong> 三条路径都没有重试循环，一次 <code>CURLE_COULDNT_CONNECT</code> 直接抛到 <code>A2AClient</code> 再到用户；而 <code>HttpClient</code> 不暴露 <code>CURLcode</code>，上层连”这次失败值不值得重试”都判断不了。</p>
+<p><strong>③ 每次 throw 前都手工清理两份资源</strong>（<code>curl_slist_free_all</code> + <code>curl_easy_cleanup</code>），没有 RAII 包装。今天三条路径都写对了，但这是靠人肉审计维持的正确性。</p>
+<hr>
+<h2 id="九、三条真实链路"><a href="#九、三条真实链路" class="headerlink" title="九、三条真实链路"></a>九、三条真实链路</h2><h3 id="链路一：普通-POST-JSON-RPC"><a href="#链路一：普通-POST-JSON-RPC" class="headerlink" title="链路一：普通 POST JSON-RPC"></a>链路一：普通 POST JSON-RPC</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">A2AClient::send_message(params)</span><br><span class="line">  │ params.to_json() → Impl::send_rpc_request(method, params_json)   a2a_client.cpp:34</span><br><span class="line">  │ JsonRpcRequest(generate_uuid(), method, params) → request.to_json()</span><br><span class="line">  ▼ HttpClient::post(base_url_, request_json, &quot;application/json&quot;)</span><br><span class="line">  ├─ curl_easy_init + setopt（URL / POST / POSTFIELDS+SIZE /</span><br><span class="line">  │   WRITEFUNCTION / WRITEDATA / TIMEOUT / HTTPHEADER）</span><br><span class="line">  ├─ curl_easy_perform                                 ★ 阻塞</span><br><span class="line">  │     └─ 响应字节 → write_callback → response_body.append</span><br><span class="line">  ├─ res != CURLE_OK ? free + cleanup + throw           ← 传输层失败</span><br><span class="line">  ├─ getinfo(CURLINFO_RESPONSE_CODE) → status_code</span><br><span class="line">  └─ response.body = response_body → free + cleanup → return</span><br><span class="line">  ▼ send_rpc_request 继续</span><br><span class="line">  ├─ !is_success() → throw InternalError(&quot;HTTP request failed: 404&quot;)</span><br><span class="line">  ├─ JsonRpcResponse::from_json(body)                   ← 可能抛解析异常</span><br><span class="line">  ├─ is_error() → throw(error.message, static_cast&lt;ErrorCode&gt;(error.code))</span><br><span class="line">  └─ return rpc_response → send_message 按 result_json 有无 &quot;status&quot; 分出 Task / Message</span><br></pre></td></tr></table></figure>
+
+<p>关键点：<strong>HTTP 层和 JSON-RPC 层是两个独立的失败域</strong>，<code>HttpClient</code> 只管前者。JSON-RPC 的 <code>error</code> 对象在网络层看来是完完全全的成功响应（200 + 合法 JSON）。</p>
+<h3 id="链路二：SSE-流式接收"><a href="#链路二：SSE-流式接收" class="headerlink" title="链路二：SSE 流式接收"></a>链路二：SSE 流式接收</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">A2AClient::send_message_streaming(params, callback)      method = MESSAGE_STREAM</span><br><span class="line">  ▼ HttpClient::post_stream(url, request_json, &quot;application/json&quot;, callback)</span><br><span class="line">  ├─ StreamContext ctx; ctx.callback = &amp;callback</span><br><span class="line">  ├─ setopt: WRITEFUNCTION=stream_callback, WRITEDATA=&amp;ctx,</span><br><span class="line">  │          TIMEOUT=0L, LOW_SPEED_LIMIT=1, LOW_SPEED_TIME=60,</span><br><span class="line">  │          HTTPHEADER=[Content-Type, Accept: text/event-stream, ...]</span><br><span class="line">  ├─ curl_easy_perform                                 ★ 阻塞，可能很久</span><br><span class="line">  │     │ 服务端写：data: &#123;&quot;jsonrpc&quot;:...&#125;\n\n</span><br><span class="line">  │     ▼ stream_callback → ctx-&gt;process_chunk(data, size)</span><br><span class="line">  │          ├─ buffer.append(data, size)                  拼包</span><br><span class="line">  │          ├─ find(&quot;\n\n&quot;) → npos ? break : event = substr(pos, end-pos+1)</span><br><span class="line">  │          ├─ find_valid_utf8_end(event)                  恒真（结尾是 \n）</span><br><span class="line">  │          └─ safe_callback(event) → (*ctx.callback)(event)   ← 用户代码</span><br><span class="line">  │               抛异常？catch，写 last_error，继续</span><br><span class="line">  ├─ ctx.flush()                                       ★ 残片也交付</span><br><span class="line">  ├─ free + cleanup</span><br><span class="line">  └─ res != CURLE_OK ? throw                           ← 用户此时已收到残片</span><br><span class="line">  ▼ 返回 void —— 没有返回值、没有结束标记、没有状态码</span><br></pre></td></tr></table></figure>
+
+<p>调用方拿到的只有”回调被调了 N 次”和”函数返回了”。<strong>流是否正常结束、服务端是否偷偷返回了 401，区分不出来。</strong></p>
+<h3 id="链路三：错误-超时-取消"><a href="#链路三：错误-超时-取消" class="headerlink" title="链路三：错误 &#x2F; 超时 &#x2F; 取消"></a>链路三：错误 &#x2F; 超时 &#x2F; 取消</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line">① 传输失败（连接被拒 / DNS / TLS）</span><br><span class="line">   perform → CURLE_COULDNT_CONNECT 等 → free + cleanup</span><br><span class="line">   → throw A2AException(&quot;CURL error: Couldn&#x27;t connect to server&quot;, InternalError) → 上层只拿到 -32603</span><br><span class="line"></span><br><span class="line">② 普通请求超时：CURLOPT_TIMEOUT = 120 到点 → CURLE_OPERATION_TIMEDOUT</span><br><span class="line">   → throw A2AException(&quot;CURL error: Timeout was reached&quot;, InternalError)</span><br><span class="line"></span><br><span class="line">③ 流式请求的两种结束：60 秒内速度 &lt; 1 byte/s → CURLE_OPERATION_TIMEDOUT → 先 flush 再 throw；</span><br><span class="line">   服务端正常关流 → CURLE_OK → flush → 正常返回。</span><br><span class="line">   ★ 上层无法区分&quot;正常结束&quot;和&quot;断流&quot;；★ set_timeout() 对流式无效</span><br><span class="line"></span><br><span class="line">④ HTTP 错误状态</span><br><span class="line">   普通路径：status_code=500 → 返回 → 上层 is_success() 判 → throw InternalError</span><br><span class="line">   流式路径：★ 不取状态码，错误响应体被当 SSE 事件交给回调，最终&quot;正常返回&quot;</span><br><span class="line"></span><br><span class="line">⑤ JSON-RPC 错误：HTTP 200 + &#123;&quot;error&quot;:&#123;&quot;code&quot;:-32001,...&#125;&#125; → HttpClient 认为成功</span><br><span class="line">   → from_json → is_error() → throw A2AException(msg, static_cast&lt;ErrorCode&gt;(-32001))</span><br><span class="line">   ★ code 若是协议外值（如 -32099），static_cast 得到非法枚举，落到 &quot;Unknown error&quot;</span><br><span class="line"></span><br><span class="line">⑥ 用户回调抛异常：catch → last_error = what() → 不 rethrow → 流继续</span><br><span class="line">   → post_stream 不读 last_error → 正常返回 → ★ 错误完全消失</span><br><span class="line"></span><br><span class="line">⑦ 取消：★ 没有。perform 期间无法打断，无 progress callback，无 multi handle</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="十、已知问题"><a href="#十、已知问题" class="headerlink" title="十、已知问题"></a>十、已知问题</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>位置</th>
+<th>问题</th>
+<th>触发条件</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><code>safe_callback</code></td>
+<td>回调异常被吞，<code>last_error</code> 无人读</td>
+<td>回调抛任何异常</td>
+<td>调用方以为成功，错误静默丢失</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>post_stream</code></td>
+<td>不读 <code>CURLINFO_RESPONSE_CODE</code></td>
+<td>服务端 4xx&#x2F;5xx</td>
+<td>错误响应体被当 SSE 事件交付且正常返回</td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>flush</code> 调用点</td>
+<td><code>flush</code> 在检查 <code>res</code> 之前</td>
+<td>网络中断</td>
+<td>先交付半条事件再抛异常</td>
+</tr>
+<tr>
+<td>④</td>
+<td><code>set_timeout</code></td>
+<td><code>post_stream</code> 硬编码 <code>TIMEOUT=0L</code></td>
+<td>流式调用前调 <code>set_timeout</code></td>
+<td>配置静默失效</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td><code>process_chunk</code></td>
+<td>只认 <code>\n\n</code>，不认 CRLF &#x2F; 多行 <code>data:</code> &#x2F; <code>event:</code></td>
+<td>服务端用标准 CRLF 或分多行</td>
+<td>整条流攒在 buffer，flush 时一次性吐出</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><code>process_chunk</code></td>
+<td>交付文本带 <code>data: </code> 前缀</td>
+<td>上层直接 <code>json::parse</code></td>
+<td>解析必然失败</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td><code>get</code>&#x2F;<code>post</code></td>
+<td><code>HttpResponse.headers</code> 从未被写过</td>
+<td>任何请求</td>
+<td>字段存在但永远空 map</td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><code>get</code>&#x2F;<code>post</code></td>
+<td><code>long status_code;</code> 未初始化，<code>getinfo</code> 返回值未检查</td>
+<td><code>getinfo</code> 失败</td>
+<td>读到未初始化值（UB）</td>
+</tr>
+<tr>
+<td>⑨</td>
+<td>全部 throw 点</td>
+<td>错误码一律 <code>InternalError</code>，<code>CURLcode</code> 已翻译成字符串</td>
+<td>任何传输失败</td>
+<td>无法按错误类型重试</td>
+</tr>
+<tr>
+<td>⑩</td>
+<td><code>get</code>&#x2F;<code>post</code></td>
+<td><code>response.body = response_body</code> 整份拷贝</td>
+<td>大 body</td>
+<td>峰值内存 ≈ 2× body</td>
+</tr>
+<tr>
+<td>⑪</td>
+<td><code>process_chunk</code></td>
+<td>每次回调 <code>buffer = buffer.substr(pos)</code> 复制残片</td>
+<td>长残片 + 高频分片</td>
+<td>最坏 O(n²) 拷贝</td>
+</tr>
+<tr>
+<td>⑫</td>
+<td><code>Impl</code></td>
+<td><code>headers_</code> &#x2F; <code>timeout_</code> 无锁</td>
+<td>多线程共用同一 <code>HttpClient</code></td>
+<td><code>std::map</code> 数据竞争</td>
+</tr>
+<tr>
+<td>⑬</td>
+<td><code>get</code> vs <code>post</code></td>
+<td>只有 <code>get</code> 设 <code>FOLLOWLOCATION</code></td>
+<td>POST 收到 3xx</td>
+<td>不跟随，直接返回 3xx</td>
+</tr>
+<tr>
+<td>⑭</td>
+<td>全部</td>
+<td>无重试、无取消、无进度回调</td>
+<td>需要打断或重发</td>
+<td>只能靠超时</td>
+</tr>
+<tr>
+<td>⑮</td>
+<td><code>StreamContext</code></td>
+<td>定义在 <code>namespace a2a</code> 而非匿名 namespace</td>
+<td>链接其它 TU</td>
+<td>符号污染（当前未爆）</td>
+</tr>
+<tr>
+<td>⑯</td>
+<td><code>CurlGlobalInit</code></td>
+<td><code>curl_global_cleanup</code> 挂在静态析构</td>
+<td>其它静态对象析构期发请求</td>
+<td>用到已清理的 libcurl</td>
+</tr>
+<tr>
+<td>⑰</td>
+<td>全部</td>
+<td>无 <code>CURLSH</code>&#x2F;<code>CURLOPT_SHARE</code>、无 multi handle</td>
+<td>连续发多次请求</td>
+<td>每次重新 TCP + TLS 握手，长连接优势全丢</td>
+</tr>
+</tbody></table>
+<p>① 和 ② 最值得优先修：它们让<strong>失败伪装成成功</strong>。① 丢掉用户自己的错误，② 让 401 变成一个”数据长得有点奇怪的 SSE 事件”。两种都比直接崩掉难查得多。⑤⑥ 是协议兼容性问题，服务端一换成标准 SSE 实现就暴露。</p>
+<hr>
+<h2 id="十一、索引"><a href="#十一、索引" class="headerlink" title="十一、索引"></a>十一、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>http_client.hpp:13-21</code> &#x2F; <code>:32-35</code></td>
+<td><code>HttpResponse</code> + <code>is_success()</code> &#x2F; 禁止拷贝、默认移动</td>
+</tr>
+<tr>
+<td><code>http_client.hpp:40</code> &#x2F; <code>:45-47</code> &#x2F; <code>:53-56</code></td>
+<td><code>get</code> &#x2F; <code>post</code>（默认 <code>application/json</code>）&#x2F; <code>post_stream</code></td>
+</tr>
+<tr>
+<td><code>http_client.hpp:61</code> &#x2F; <code>:66</code> &#x2F; <code>:71</code> &#x2F; <code>:73-75</code></td>
+<td><code>set_timeout</code> &#x2F; <code>add_header</code> &#x2F; <code>clear_headers</code> &#x2F; <code>class Impl</code></td>
+</tr>
+<tr>
+<td><code>http_client.cpp:10-15</code></td>
+<td><code>write_callback</code></td>
+</tr>
+<tr>
+<td><code>http_client.cpp:23-26</code></td>
+<td><code>StreamContext</code> 三个字段</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:32-90</code></td>
+<td><code>find_valid_utf8_end</code>（只倒查 4 字节）</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:95-104</code></td>
+<td><code>safe_callback</code>（吞异常）</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:112-145</code></td>
+<td><code>process_chunk</code>（<code>\n\n</code> 分帧；<code>:119</code> find、<code>:126</code> substr、<code>:136</code> pos 前进）</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:150-162</code></td>
+<td><code>flush</code></td>
+</tr>
+<tr>
+<td><code>http_client.cpp:166-171</code></td>
+<td><code>stream_callback</code> 胶水</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:174-192</code></td>
+<td><code>CurlGlobalInit</code> 单例（<code>:186</code> init、<code>:190</code> cleanup）</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:195-216</code></td>
+<td><code>Impl</code>（<code>timeout_ = 120L</code>、<code>headers_</code>）+ 构造&#x2F;析构&#x2F;移动</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:218-264</code></td>
+<td><code>get</code>（<code>:231</code> FOLLOWLOCATION、<code>:243</code> perform、<code>:254-255</code> status_code）</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:266-317</code></td>
+<td><code>post</code>（<code>:279-280</code> POSTFIELDS + SIZE）</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:319-371</code></td>
+<td><code>post_stream</code>（<code>:330</code> ctx.callback、<code>:341-343</code> 超时、<code>:348</code> Accept、<code>:360</code> flush、<code>:365-370</code> throw）</td>
+</tr>
+<tr>
+<td><code>http_client.cpp:373-383</code></td>
+<td><code>set_timeout</code> &#x2F; <code>add_header</code> &#x2F; <code>clear_headers</code></td>
+</tr>
+<tr>
+<td><code>exception.hpp:12-54</code> &#x2F; <code>error_code.hpp:10-24</code></td>
+<td><code>A2AException</code>（<code>error_code()</code> &#x2F; <code>request_id()</code>）&#x2F; <code>ErrorCode</code> 枚举</td>
+</tr>
+<tr>
+<td><code>a2a_client.cpp:41-53</code></td>
+<td><code>send_rpc_request</code> 调 <code>post</code> + <code>is_success()</code> 判错</td>
+</tr>
+<tr>
+<td><code>a2a_client.cpp:116-121</code> &#x2F; <code>:170-175</code></td>
+<td><code>send_message_streaming</code> &#x2F; <code>subscribe_to_task</code> 调 <code>post_stream</code></td>
+</tr>
+<tr>
+<td><code>a2a_client.cpp:178-180</code> &#x2F; <code>card_resolver.cpp:44</code></td>
+<td><code>set_timeout</code> 透传 &#x2F; <code>A2ACardResolver</code> 调 <code>get</code></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p><code>HttpClient</code> 的三句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">一个库   —— libcurl easy 接口，连接、chunked、TLS 全交给它</span><br><span class="line">一对指针 —— WRITEFUNCTION + WRITEDATA，普通请求指向 string、流式指向 StreamContext</span><br><span class="line">一个线程 —— 调用者自己的线程，perform 就是唯一的时间消耗点</span><br></pre></td></tr></table></figure>
+
+<p>它做对的核心选择是<strong>把”传输”和”协议”切开</strong>：HTTP 状态码和 <code>CURLcode</code> 是传输层的事实，JSON-RPC 的 <code>error</code> 是协议层的事实，两层各管各的。<code>A2AClient</code> 才能在同一份 <code>post</code> 上跑 <code>message/send</code>、<code>tasks/get</code>、<code>tasks/cancel</code> 三个方法而不改传输代码。</p>
+<p>代价是在<strong>流式这条路上松了手</strong>：状态码不读、回调异常不报、超时配置不生效、SSE 只认一种最朴素的写法。同步 + 零线程的设计让这些漏洞容易被忽略——因为没有并发，出错的地方不会互相放大；但也正因为没有并发，一旦 <code>perform</code> 卡住，除了等 60 秒低速超时，调用者什么都做不了。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/a2a/03-http-client/">http://example.com/a2a/03-http-client/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/A2A/">A2A</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/a2a/04-part/" title="A2A：消息内容 Part"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">A2A：消息内容 Part</div></div><div class="info-2"><div class="info-item-1">Part 的职责可以压成一句话：给消息里”一块内容”提供统一的多态入口，并把这块内容编成一段 JSON 文本。 123① 你是谁       → kind()      返回 PartKind::Text / File / Data② 怎么写出去   → to_json()   返回这一段 JSON（自带 &#123;&#125;，不带外层逗号）③ 怎么复制自己 → clone()     返回一份同类型的新对象  再配一个静态工厂 Part::from_json() 干反方向。读懂 Part 等于读懂两件事：三种内容的编码差异，和工厂的识别能力边界。  一、它在整个项目里的位置12345678910111213141516171819            AgentMessage                 │ vector&lt;unique_ptr&lt;Part&gt;&gt;                 ▼       ┌─────────────────────┐       │        Part         │  kind() / to_json...</div></div></div></a><a class="pagination-related" href="/a2a/02-jsonrpc/" title="A2A：JSON-RPC 请求与响应"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">A2A：JSON-RPC 请求与响应</div></div><div class="info-2"><div class="info-item-1">JsonRpcRequest &#x2F; JsonRpcResponse 的职责可以压成一句话：给业务数据套一层”协议信封”，再原样拆开。 它们只做三件事： 123① 加壳：payload → &#123;jsonrpc, id, method, params&#125; / &#123;jsonrpc, id, result | error&#125;② 拆壳：文本 → 结构体字段（同时把 params/result 存回字符串）③ 兜错：任何 json 异常都翻译成 A2AException  **两个类都是”傻瓜信封”**：不知道 message/send 是什么意思，不知道 result 里装的是 Task 还是 Message。它们只保证”信封的形状对”。  一、它们在链路里的位置12345678910111213141516171819202122MessageSendParams（业务数据）     │ params.to_json()  → 一段 JSON 文本     ▼┌─────────────────────────┐│   JsonRpcRequest...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/a2a/01-types/" title="A2A：基础类型与错误处理"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：基础类型与错误处理</div></div><div class="info-2"><div class="info-item-1">core 基础层的职责可以压成一句话：给上面所有层一套共同的词汇表——几个枚举、一串错误码、一个异常类，外加把枚举翻译成网络文本的双向函数。 它自己不发请求、不存任务，只做三件事： 123① 命名：C++ 里怎么叫（enum class MessageRole / TaskState / PartKind / AgentTransport）② 翻译：网络上怎么叫（&quot;agent&quot;、&quot;running&quot; … 正反两个方向，方向不对称）③ 报错：出事后怎么描述（ErrorCode 说明&quot;哪一类&quot; + A2AException 携带&quot;这一次&quot;）  整个 core 只有 4 个文件、约 210 行，但 to_string &#x2F; from_string 的返回值被 models、store、server 反复调用。这一层选择”静默回退”还是”抛异常”，会一路传导到持久化任务的状态。 这就是本文要盯住的那条缝。  一、它在整个项目里的位置123456789101112131415161718         ...</div></div></div></a><a class="pagination-related" href="/a2a/" title="A2A 技术文档导读"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A 技术文档导读</div></div><div class="info-2"><div class="info-item-1">这套文档的组织方式可以压成一句话：沿着”一个请求在项目里的运行路径”读，而不是按目录罗列文件。 理由很实际——A2A 的代码分成两层，只看目录看不出谁调用谁： 12a2a/                     库：模型 + JSON-RPC + HTTP 客户端 + TaskManager + TaskStore-agent-communication/    示例：HTTP 服务器 + 注册中心 + Redis + Qwen + 编排逻辑  两者不在一个 CMake 目标里，也不共享依赖（库只要 CURL，示例还要 gRPC&#x2F;hiredis）。所以文档也按这两条线分，而不是混在一起讲。  一、先分清两条主线   主线 源码位置 提供什么 文档    协议库 a2a/ 数据模型、JSON-RPC 信封、HTTP 客户端、任务管理、存储接口 01–11   示例应用 -agent-communication/examples/、orchestrator/、registry/ HTTP 服务器、注册中心、Redis、Qwen、编排 12–15   构建 各处 CMake...</div></div></div></a><a class="pagination-related" href="/a2a/00-overview/" title="A2A：一次请求贯穿各模块"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：一次请求贯穿各模块</div></div><div class="info-2"><div class="info-item-1">A2A 的一次 message/send，要穿过 6 站。每一站只做一件事，且只能看到自己手里的东西： 123456① 构造   Part → Message → Params           （模型层，不知道网络）② 封装   Params → JSON-RPC 信封            （协议层，不知道地址）③ 传输   HttpClient → libcurl → HTTP       （传输层，不懂业务）④ 解析   服务端 handler → Params           （业务粘合层）⑤ 调度   TaskManager → 业务回调 → 存储     （任务层）⑥ 回程   逐层解包，还原成 Task / Message   （客户端的反向过程）  理解这篇文章的关键，是不要把它们画成一条”自动异步”的箭头。这里全是同步阻塞调用：CURL 的 perform 不返回，调用栈就停在那里；业务回调返回之前，HTTP 连接线程一直被占着。  一、全链路图1234567891011121314151617181920212223242526272829303132...</div></div></div></a><a class="pagination-related" href="/a2a/04-part/" title="A2A：消息内容 Part"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：消息内容 Part</div></div><div class="info-2"><div class="info-item-1">Part 的职责可以压成一句话：给消息里”一块内容”提供统一的多态入口，并把这块内容编成一段 JSON 文本。 123① 你是谁       → kind()      返回 PartKind::Text / File / Data② 怎么写出去   → to_json()   返回这一段 JSON（自带 &#123;&#125;，不带外层逗号）③ 怎么复制自己 → clone()     返回一份同类型的新对象  再配一个静态工厂 Part::from_json() 干反方向。读懂 Part 等于读懂两件事：三种内容的编码差异，和工厂的识别能力边界。  一、它在整个项目里的位置12345678910111213141516171819            AgentMessage                 │ vector&lt;unique_ptr&lt;Part&gt;&gt;                 ▼       ┌─────────────────────┐       │        Part         │  kind() / to_json...</div></div></div></a><a class="pagination-related" href="/a2a/13-registry/" title="A2A：注册中心与发现"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：注册中心与发现</div></div><div class="info-2"><div class="info-item-1">AgentRegistry &#x2F; RegistryClient 的职责可以压成一句话：让”我知道要找一个 math Agent”变成”我拿到了它的 </div></div></div></a><a class="pagination-related" href="/a2a/08-params/" title="A2A：请求参数"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：请求参数</div></div><div class="info-2"><div class="info-item-1">MessageSendParams 只干一件事：把一个 AgentMessage 和几个发送选项打包成 params 对象。它不知道网络、不套信封、不裁剪历史——它是一张填好的表单，不是一个会办事的窗口。 ① 三层嵌套，每层只加自己的字段 —— Part 不知道 messageId，AgentMessage 不知道 historyLength，MessageSendParams 不知道 method。 ② to_json 手写拼串，from_json 手写扫描 —— 这个模块完全没用 nlohmann，全靠 find + substr + stoi。所谓”对称”，只是字段层面对称，容错层面一点不对称。 ③ 同名 ID 分两层，没人替你合并 —— params.taskId 与 params.message.taskId 是两个独立字段，TaskManager 只看后者。  一、它在链路里的位置1234567891011121314151617181920调用方  │  AgentMessage::create().with_text(&quot;1+1&quot;)  ▼┌───...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E6%95%B4%E4%B8%AA%E9%A1%B9%E7%9B%AE%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">1.</span> <span class="toc-text">一、它在整个项目里的位置</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%A8%E5%B1%80%E5%88%9D%E5%A7%8B%E5%8C%96%E7%9A%84%E5%8D%95%E4%BE%8B"><span class="toc-number">1.1.</span> <span class="toc-text">全局初始化的单例</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81Impl-%E4%B8%8E%E5%AF%B9%E8%B1%A1%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F"><span class="toc-number">2.</span> <span class="toc-text">二、Impl 与对象生命周期</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%99%AE%E9%80%9A%E8%AF%B7%E6%B1%82%EF%BC%9A%E4%B8%80%E6%AC%A1-sync-%E8%B0%83%E7%94%A8%E7%9A%84%E5%AE%8C%E6%95%B4%E8%A7%A3%E5%89%96"><span class="toc-number">3.</span> <span class="toc-text">三、普通请求：一次 sync 调用的完整解剖</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#write-callback%EF%BC%9A%E5%AD%97%E8%8A%82%E8%90%BD%E5%9C%A8%E5%93%AA"><span class="toc-number">3.1.</span> <span class="toc-text">write_callback：字节落在哪</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#get%EF%BC%9A%E9%85%8D%E7%BD%AE-%E2%86%92-perform-%E2%86%92-%E5%8F%96%E7%8A%B6%E6%80%81%E7%A0%81-%E2%86%92-%E6%B8%85%E7%90%86"><span class="toc-number">3.2.</span> <span class="toc-text">get：配置 → perform → 取状态码 → 清理</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#post%EF%BC%9Abody-%E6%8C%87%E9%92%88%E4%B8%BA%E4%BB%80%E4%B9%88%E8%83%BD%E6%B4%BB%E5%88%B0-perform-%E7%BB%93%E6%9D%9F"><span class="toc-number">3.3.</span> <span class="toc-text">post：body 指针为什么能活到 perform 结束</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81SSE-%E5%88%86%E5%B8%A7%EF%BC%9A%E5%8F%8C%E6%8D%A2%E8%A1%8C%E6%98%AF%E5%94%AF%E4%B8%80%E7%9A%84%E5%88%86%E9%9A%94%E7%AC%A6"><span class="toc-number">4.</span> <span class="toc-text">四、SSE 分帧：双换行是唯一的分隔符</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#StreamContext%EF%BC%9A%E8%B7%A8%E5%9B%9E%E8%B0%83%E7%9A%84%E7%8A%B6%E6%80%81"><span class="toc-number">4.1.</span> <span class="toc-text">StreamContext：跨回调的状态</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#process-chunk%EF%BC%9A%E5%A2%9E%E9%87%8F%E7%BC%93%E5%86%B2%E4%B8%8E%E7%B2%98%E5%8C%85%E5%A4%84%E7%90%86"><span class="toc-number">4.2.</span> <span class="toc-text">process_chunk：增量缓冲与粘包处理</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E4%B8%A4%E4%B8%AA%E2%80%9D%E7%9C%8B%E8%B5%B7%E6%9D%A5%E5%9C%A8%E9%98%B2%E6%8A%A4%E3%80%81%E5%AE%9E%E9%99%85%E6%B2%A1%E9%98%B2%E4%BD%8F%E2%80%9D%E7%9A%84%E5%87%BD%E6%95%B0"><span class="toc-number">5.</span> <span class="toc-text">五、两个”看起来在防护、实际没防住”的函数</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#find-valid-utf8-end%EF%BC%9A%E5%8F%AA%E5%9B%9E%E7%AD%94%E6%9C%AB%E5%B0%BE%E9%82%A3-4-%E4%B8%AA%E5%AD%97%E8%8A%82"><span class="toc-number">5.1.</span> <span class="toc-text">find_valid_utf8_end：只回答末尾那 4 个字节</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#safe-callback%EF%BC%9A%E5%BC%82%E5%B8%B8%E5%9C%A8%E8%BF%99%E9%87%8C%E8%A2%AB%E5%90%83%E6%8E%89"><span class="toc-number">5.2.</span> <span class="toc-text">safe_callback：异常在这里被吃掉</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81post-stream%EF%BC%9A%E8%B6%85%E6%97%B6%E7%AD%96%E7%95%A5%E5%88%87%E6%8D%A2%E4%B8%8E-flush-%E6%97%B6%E6%9C%BA"><span class="toc-number">6.</span> <span class="toc-text">六、post_stream：超时策略切换与 flush 时机</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#flush%EF%BC%9A%E6%94%B6%E5%B0%BE%E6%97%B6%E8%A7%84%E5%88%99%E5%8F%98%E4%BA%86"><span class="toc-number">6.1.</span> <span class="toc-text">flush：收尾时规则变了</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E7%BA%BF%E7%A8%8B%E6%A8%A1%E5%9E%8B%EF%BC%9A%E9%9B%B6%E7%BA%BF%E7%A8%8B"><span class="toc-number">7.</span> <span class="toc-text">七、线程模型：零线程</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E9%94%99%E8%AF%AF%E5%A6%82%E4%BD%95%E4%BC%A0%E6%92%AD%E5%88%B0%E4%B8%8A%E5%B1%82"><span class="toc-number">8.</span> <span class="toc-text">八、错误如何传播到上层</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">9.</span> <span class="toc-text">九、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%80%EF%BC%9A%E6%99%AE%E9%80%9A-POST-JSON-RPC"><span class="toc-number">9.1.</span> <span class="toc-text">链路一：普通 POST JSON-RPC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%BA%8C%EF%BC%9ASSE-%E6%B5%81%E5%BC%8F%E6%8E%A5%E6%94%B6"><span class="toc-number">9.2.</span> <span class="toc-text">链路二：SSE 流式接收</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%89%EF%BC%9A%E9%94%99%E8%AF%AF-%E8%B6%85%E6%97%B6-%E5%8F%96%E6%B6%88"><span class="toc-number">9.3.</span> <span class="toc-text">链路三：错误 &#x2F; 超时 &#x2F; 取消</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98"><span class="toc-number">10.</span> <span class="toc-text">十、已知问题</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">11.</span> <span class="toc-text">十一、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">12.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

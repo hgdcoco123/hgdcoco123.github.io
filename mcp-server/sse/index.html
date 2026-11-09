@@ -1,0 +1,785 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>SSE 传输：一条长连接顶住两个方向 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="src&#x2F;transport&#x2F;SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()&#x2F;Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 PO">
+<meta property="og:type" content="article">
+<meta property="og:title" content="SSE 传输：一条长连接顶住两个方向">
+<meta property="og:url" content="http://example.com/mcp-server/sse/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="src&#x2F;transport&#x2F;SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()&#x2F;Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 PO">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:12:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.950Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="源码分析">
+<meta property="article:tag" content="MCP">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "SSE 传输：一条长连接顶住两个方向",
+  "url": "http://example.com/mcp-server/sse/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:12:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.950Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/mcp-server/sse/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'SSE 传输：一条长连接顶住两个方向',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">SSE 传输：一条长连接顶住两个方向</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">SSE 传输：一条长连接顶住两个方向</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:12:00.000Z" title="Created 2026-11-09 09:12:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.950Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/MCP-Server/">MCP Server</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><h2 id="src-transport-SseTransport-cpp-一共-274-行（wc-l-报-273，末行没换行），职责可以压成一句话：它把”客户端随时能-POST-进来”和”服务端随时能推出去”这两种方向相反的通信，用一条-HTTP-长连接加两个队列，缝合成-ITransport-的-Read-Write-这一对同步接口。先记住四件事：-上行（Client-→-Server）走-POST-message，进-incoming-messages-，被-Read-消费；-下行（Server-→-Client）由-Write-塞进-outgoing-messages-，再由-GET-sse-注册的-content-provider-用-sink-write-真发出去；-两条路各有一把-mutex-和一个-condition-variable，谁也不等谁；-server-running-client-connected-sse-active-三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑。"><a href="#src-transport-SseTransport-cpp-一共-274-行（wc-l-报-273，末行没换行），职责可以压成一句话：它把”客户端随时能-POST-进来”和”服务端随时能推出去”这两种方向相反的通信，用一条-HTTP-长连接加两个队列，缝合成-ITransport-的-Read-Write-这一对同步接口。先记住四件事：-上行（Client-→-Server）走-POST-message，进-incoming-messages-，被-Read-消费；-下行（Server-→-Client）由-Write-塞进-outgoing-messages-，再由-GET-sse-注册的-content-provider-用-sink-write-真发出去；-两条路各有一把-mutex-和一个-condition-variable，谁也不等谁；-server-running-client-connected-sse-active-三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑。" class="headerlink" title="src/transport/SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()/Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST /message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET /sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑。"></a><code>src/transport/SseTransport.cpp</code> 一共 274 行（<code>wc -l</code> 报 273，末行没换行），职责可以压成一句话：<strong>它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 <code>ITransport</code> 的 <code>Read()/Write()</code> 这一对同步接口。</strong><br>先记住四件事：<br>- 上行（Client → Server）走 <code>POST /message</code>，进 <code>incoming_messages_</code>，被 <code>Read()</code> 消费；<br>- 下行（Server → Client）由 <code>Write()</code> 塞进 <code>outgoing_messages_</code>，再由 <code>GET /sse</code> 注册的 content provider 用 <code>sink.write()</code> 真发出去；<br>- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；<br>- <code>server_running_</code> &#x2F; <code>client_connected_</code> &#x2F; <code>sse_active_</code> 三个原子管三件不同的事——<strong>进程活着、有客户端、还在推流</strong>，混用它们是最容易踩的坑。</h2><h2 id="一、它在整个项目里的位置"><a href="#一、它在整个项目里的位置" class="headerlink" title="一、它在整个项目里的位置"></a>一、它在整个项目里的位置</h2><p><code>main.cpp:121</code> 在 <code>-s</code> 参数下 <code>make_shared&lt;vx::transport::SSE&gt;()</code>，拿到的是 <code>shared_ptr&lt;ITransport&gt;</code>；往后 <code>Server</code> 只认接口，不认 SSE。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">                        ┌───────────────────────────────┐</span><br><span class="line">                        │ main.cpp                      │</span><br><span class="line">                        │ 选传输 / 装插件 / Connect     │</span><br><span class="line">                        └───────────────────────────────┘</span><br><span class="line">                                        │ shared_ptr&lt;ITransport&gt;</span><br><span class="line">                        ┌───────────────────────────────┐</span><br><span class="line">                        │ Server.cpp                    │</span><br><span class="line">                        │ functionMap 路由 + WriterLoop │</span><br><span class="line">                        └───────────────────────────────┘</span><br><span class="line">                                        │ Read() / Write()（只认这十个虚函数）</span><br><span class="line">        ┌───────────────────────────────┼──────────────────────────────┐</span><br><span class="line">        │                               │                              │</span><br><span class="line">┌──────────────┐          ┌──────────────────────────┐          ┌────────────┐</span><br><span class="line">│ Stdio        │          │ SSE   ← 本文             │          │ HttpStream │</span><br><span class="line">│ stdin/stdout │          │ GET /sse   POST /message │          │ POST /mcp  │</span><br><span class="line">└──────────────┘          └──────────────────────────┘          └────────────┘</span><br></pre></td></tr></table></figure>
+<p>接口一共十个纯虚函数（<code>interface/ITransport.h:11-23</code>），SSE 一个不落地实现了：</p>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>SSE 里的行号</th>
+<th>干的事</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Start()</code> &#x2F; <code>Stop()</code> &#x2F; <code>IsRunning()</code></td>
+<td>72–113</td>
+<td>起线程跑 <code>listen()</code> &#x2F; 关 server + join &#x2F; 返回标志</td>
+</tr>
+<tr>
+<td><code>Read()</code> + <code>ReadAsync()</code></td>
+<td>35–57, 59–64</td>
+<td>阻塞在 <code>incoming_messages_</code> 上取一条，async 只是包装</td>
+</tr>
+<tr>
+<td><code>Write()</code> + <code>WriteAsync()</code></td>
+<td>19–33, 66–70</td>
+<td>塞进 <code>outgoing_messages_</code>，async 只是包装</td>
+</tr>
+<tr>
+<td><code>GetName()</code> &#x2F; <code>GetVersion()</code> &#x2F; <code>GetPort()</code></td>
+<td><code>SseTransport.h:36-38</code></td>
+<td><code>&quot;sse&quot;</code> &#x2F; <code>&quot;0.4&quot;</code> &#x2F; <code>port_</code></td>
+</tr>
+</tbody></table>
+<p>一个容易看漏的时序：<strong>构造的时候就 <code>SetupRoutes()</code> 了</strong>（第 12 行）。也就是说对象刚 <code>make_shared</code> 出来，路由表就有 <code>/sse</code>、<code>/message</code>、<code>/health</code>、<code>OPTIONS</code>，但端口要等 <code>Server::Connect</code> 里调 <code>Start()</code> 才真的 listen。<strong>建路由 ≠ 开始监听。</strong></p>
+<hr>
+<h2 id="二、类里到底有什么：三个原子、两个队列、两把锁"><a href="#二、类里到底有什么：三个原子、两个队列、两把锁" class="headerlink" title="二、类里到底有什么：三个原子、两个队列、两把锁"></a>二、类里到底有什么：三个原子、两个队列、两把锁</h2><p>成员全在 <code>SseTransport.h:48-63</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">std::atomic&lt;<span class="type">bool</span>&gt; server_running_ &#123;<span class="literal">false</span>&#125;;</span><br><span class="line">std::atomic&lt;<span class="type">bool</span>&gt; client_connected_ &#123;<span class="literal">false</span>&#125;;</span><br><span class="line">std::thread server_thread_;</span><br><span class="line"></span><br><span class="line"><span class="comment">//消息队列</span></span><br><span class="line">std::queue&lt;std::string&gt; incoming_messages_;</span><br><span class="line">std::queue&lt;std::string&gt; outgoing_messages_;</span><br><span class="line">std::mutex incoming_mutex_;</span><br><span class="line">std::mutex outgoing_mutex_;</span><br><span class="line">std::condition_variable incoming_cv_;</span><br><span class="line">std::condition_variable outgoing_cv_;</span><br><span class="line"></span><br><span class="line">std::atomic&lt;<span class="type">bool</span>&gt; sse_active_ &#123;<span class="literal">false</span>&#125;;</span><br></pre></td></tr></table></figure>
+<h3 id="两个队列是一对”反方向的生产者-消费者”"><a href="#两个队列是一对”反方向的生产者-消费者”" class="headerlink" title="两个队列是一对”反方向的生产者&#x2F;消费者”"></a>两个队列是一对”反方向的生产者&#x2F;消费者”</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">Client ── POST /message ──┐                      ┌── Server::Write()</span><br><span class="line">                          │                      │</span><br><span class="line">                 ┌────────▼─────────┐   ┌────────▼──────────┐</span><br><span class="line">                 │incoming_messages_│   │outgoing_messages_ │</span><br><span class="line">                 └────────┬─────────┘   └────────┬──────────┘</span><br><span class="line">          incoming_cv_ ──┘                      └── outgoing_cv_</span><br><span class="line">                 ┌────────▼─────────┐   ┌────────▼──────────┐</span><br><span class="line">                 │ SSE::Read()      │   │ content provider  │</span><br><span class="line">                 │ 交给 Server 循环  │   │ sink.write() 发走 │</span><br><span class="line">                 └──────────────────┘   └───────────────────┘</span><br></pre></td></tr></table></figure>
+<p>两把锁必须分开，因为<strong>它们的阻塞语义完全不同</strong>：</p>
+<ul>
+<li><code>incoming_mutex_</code> 背后是 <code>Read()</code>，由 <code>Server::Connect</code> 主循环<strong>永久阻塞</strong>等待——这里一卡就是几小时；</li>
+<li><code>outgoing_mutex_</code> 背后是 provider 的 <code>wait_for(100ms)</code>，<strong>每 100 毫秒</strong>醒一次。<br>如果共用一把锁，provider 的 100ms 轮询会和 <code>Read()</code> 的长眠互相争抢，而且 <code>sink.write()</code> 期间的锁持有会直接堵住 HTTP POST 的入队。<strong>两个方向独立，就用两组原语</strong>，这是这个类最正确的一处设计。</li>
+</ul>
+<h3 id="三个原子标志，语义不要混"><a href="#三个原子标志，语义不要混" class="headerlink" title="三个原子标志，语义不要混"></a>三个原子标志，语义不要混</h3><table>
+<thead>
+<tr>
+<th>标志</th>
+<th>置 true</th>
+<th>置 false</th>
+<th>真实含义</th>
+<th>谁在看</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>server_running_</code></td>
+<td><code>Start()</code>（77）</td>
+<td>listen 失败（84）、<code>Stop()</code>（97）</td>
+<td>HTTP Server 是否在监听</td>
+<td><code>Read()</code> 的谓词、<code>IsRunning()</code>、<code>Stop()</code> 的早退</td>
+</tr>
+<tr>
+<td><code>client_connected_</code></td>
+<td><code>HandleSSEConnection()</code>（151）</td>
+<td><code>terminate()</code>（164）</td>
+<td>是否”认为”有一个客户端</td>
+<td><code>Write()</code> 的早退、<code>HandlePostMessage</code> 的 503</td>
+</tr>
+<tr>
+<td><code>sse_active_</code></td>
+<td><code>HandleSSEConnection()</code>（152）</td>
+<td><code>terminate()</code>（163）</td>
+<td>provider 是否还应继续</td>
+<td>provider 的 <code>wait_for</code> 谓词</td>
+</tr>
+<tr>
+<td>三者的差别用一个场景就清楚了：<strong>客户端拔网线</strong>之后，<code>client_connected_</code> 要等下一次 <code>sink.write()</code> 失败（最长 15 秒的心跳周期）才会翻成 false，而 <code>server_running_</code> 永远是 true——进程还在、端口还在听，只是没人接。所以 <code>Stop()</code> 只动 <code>server_running_</code>，不动另外两个（这里和某些旧文档的说法相反，源码第 92–109 行确实没有置 <code>client_connected_</code>&#x2F;<code>sse_active_</code>）。</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="三、构造、Start-、Stop"><a href="#三、构造、Start-、Stop" class="headerlink" title="三、构造、Start()、Stop()"></a>三、构造、<code>Start()</code>、<code>Stop()</code></h2><h3 id="构造函数只做三件事（8–13）"><a href="#构造函数只做三件事（8–13）" class="headerlink" title="构造函数只做三件事（8–13）"></a>构造函数只做三件事（8–13）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">SSE::<span class="built_in">SSE</span>(<span class="type">int</span> port, std::string host) </span><br><span class="line">    : <span class="built_in">port_</span>(port)</span><br><span class="line">    , <span class="built_in">host_</span>(std::<span class="built_in">move</span>(host))</span><br><span class="line">    , <span class="built_in">server_</span>(std::<span class="built_in">make_unique</span>&lt;httplib::Server&gt;()) &#123;</span><br><span class="line">    <span class="built_in">SetupRoutes</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><code>host</code> 是按值传进来的局部副本，<code>std::move</code> 把它的堆内存直接过继给 <code>host_</code>，省一次拷贝。默认值是 <code>port = 8080, host = &quot;127.0.0.1&quot;</code>（<code>SseTransport.h:17</code>），所以 <code>test/configuration-sse.json</code> 里写 <code>http://localhost:8080/sse</code> 正好对上。<strong>注意默认绑的是回环地址</strong>，想被别的机器连得显式传 host，否则你会以为是防火墙问题。</p>
+<h3 id="Start-：拿-100-毫秒赌-listen-成功（72–90）"><a href="#Start-：拿-100-毫秒赌-listen-成功（72–90）" class="headerlink" title="Start()：拿 100 毫秒赌 listen 成功（72–90）"></a><code>Start()</code>：拿 100 毫秒赌 listen 成功（72–90）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">server_running_.<span class="built_in">store</span>(<span class="literal">true</span>);</span><br><span class="line"></span><br><span class="line">server_thread_ = std::<span class="built_in">thread</span>([<span class="keyword">this</span>]() &#123;</span><br><span class="line">    <span class="built_in">LOG</span>(INFO) &lt;&lt; <span class="string">&quot;Starting SSE server on &quot;</span> &lt;&lt; host_ &lt;&lt; <span class="string">&quot;:&quot;</span> &lt;&lt; port_ &lt;&lt; std::endl;</span><br><span class="line">    <span class="keyword">if</span>(!server_-&gt;<span class="built_in">listen</span>(host_.<span class="built_in">c_str</span>(), port_)) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Failed to start SSE server on &quot;</span> &lt;&lt; host_ &lt;&lt; <span class="string">&quot;:&quot;</span> &lt;&lt; port_ &lt;&lt; std::endl;</span><br><span class="line">        server_running_.<span class="built_in">store</span>(<span class="literal">false</span>);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;);</span><br><span class="line"></span><br><span class="line">std::this_thread::<span class="built_in">sleep_for</span>(std::chrono::<span class="built_in">milliseconds</span>(<span class="number">100</span>)); <span class="comment">// Give the server some time to start</span></span><br><span class="line"><span class="keyword">return</span> server_running_.<span class="built_in">load</span>();</span><br></pre></td></tr></table></figure>
+<p>三点必须说清楚：</p>
+<ol>
+<li><strong><code>sleep_for(100ms)</code> 是猜测，不是握手。</strong> 它只表达”100ms 应该够 bind 了吧”。端口被别人占了、<code>listen</code> 立刻失败时，后台线程会在几毫秒内把 <code>server_running_</code> 翻回 false，<code>Start()</code> 于是返回 false——这种情况能正确报错；但<strong>慢启动（DNS&#x2F;防火墙&#x2F;巨量 backlog）时 100ms 不够</strong>，<code>Start()</code> 会返回 true 而端口其实还没通。正确做法是 <code>promise/future</code> 让 listen 线程显式回报结果。</li>
+<li><strong><code>server_running_</code> 是先置 true 再起线程的</strong>，所以进入 lambda 时它已经是 true，<code>listen</code> 失败再回滚。这个顺序保证了 <code>Stop()</code> 不会在 <code>server_thread_</code> 还没赋值时就 <code>join</code> 一个空线程。</li>
+<li><code>listen()</code> 是阻塞死循环，因此<strong>必须</strong>待在独立线程里；否则 <code>Start()</code> 永远不返回，<code>main</code> 后面的 <code>server-&gt;Connect</code> 也就永远执行不到。</li>
+</ol>
+<h3 id="Stop-：收尾顺序（92–109）"><a href="#Stop-：收尾顺序（92–109）" class="headerlink" title="Stop()：收尾顺序（92–109）"></a><code>Stop()</code>：收尾顺序（92–109）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (!server_running_.<span class="built_in">load</span>()) &#123;</span><br><span class="line">    <span class="keyword">return</span>;</span><br><span class="line">&#125;</span><br><span class="line">server_running_.<span class="built_in">store</span>(<span class="literal">false</span>);</span><br><span class="line"><span class="keyword">if</span>(server_) &#123;</span><br><span class="line">    server_-&gt;<span class="built_in">stop</span>();</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">if</span> (server_thread_.<span class="built_in">joinable</span>()) &#123;</span><br><span class="line">    server_thread_.<span class="built_in">join</span>();</span><br><span class="line">&#125;</span><br><span class="line">incoming_cv_.<span class="built_in">notify_all</span>();</span><br><span class="line">outgoing_cv_.<span class="built_in">notify_all</span>();</span><br></pre></td></tr></table></figure>
+<p>顺序是 <strong>置标志 → 关监听 socket → join → 唤醒</strong>，每一步都有理由：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>不这么做会怎样</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>先置 <code>server_running_ = false</code></td>
+<td>先 <code>stop()</code> 的话，<code>Read()</code> 可能在谓词里看到 <code>server_running_</code> 还是 true，醒来又重新睡下去</td>
+</tr>
+<tr>
+<td><code>server_-&gt;stop()</code></td>
+<td>httplib 0.20.0 的 <code>stop()</code> 只做一件事：把监听 socket 关掉（<code>svr_sock_.exchange(INVALID_SOCKET)</code>）。<strong>它不会主动断开已建立的 SSE 连接</strong>，那些 provider 是靠 <code>is_shutting_down()</code>（判断 <code>svr_sock_ == INVALID_SOCKET</code>，<code>httplib.h:6718-6720</code>）在下一轮自己退出的</td>
+</tr>
+<tr>
+<td><code>join(server_thread_)</code></td>
+<td>线程 joinable 状态下析构 &#x3D; <code>std::terminate</code>，程序直接没了</td>
+</tr>
+<tr>
+<td>两个 <code>notify_all()</code></td>
+<td>只是把睡在条件变量上的线程叫醒；<strong>醒不醒是它们自己的事</strong>，谓词不成立会继续睡</td>
+</tr>
+<tr>
+<td>最后补一句：<code>Stop()</code> 一进来就 <code>if (!server_running_) return;</code>，所以<strong>重复调用是安全的</strong>（<code>~SSE()</code> 会再调一次）。这个幂等性比锁更重要——<code>Server::Stop()</code> 和析构都会走到这里。</td>
+<td></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="四、Write-：它只是生产者，不做网络写入（19–33）"><a href="#四、Write-：它只是生产者，不做网络写入（19–33）" class="headerlink" title="四、Write()：它只是生产者，不做网络写入（19–33）"></a>四、<code>Write()</code>：它只是生产者，不做网络写入（19–33）</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">LOG</span>(TRACE) &lt;&lt; <span class="string">&quot;RequestHandler delegated = &quot;</span> &lt;&lt; json_data &lt;&lt; std::endl;</span><br><span class="line"><span class="built_in">LOG</span>(TRACE) &lt;&lt; <span class="string">&quot;is_client_connected = &quot;</span> &lt;&lt; client_connected_.<span class="built_in">load</span>() &lt;&lt; std::endl;</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(! client_connected_.<span class="built_in">load</span>()) &#123;</span><br><span class="line">    <span class="keyword">return</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">&#123;</span><br><span class="line">    <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(outgoing_mutex_)</span></span>;</span><br><span class="line">    outgoing_messages_.<span class="built_in">push</span>(json_data);</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">outgoing_cv_.<span class="built_in">notify_one</span>();</span><br></pre></td></tr></table></figure>
+<h3 id="为什么不在这里直接发"><a href="#为什么不在这里直接发" class="headerlink" title="为什么不在这里直接发"></a>为什么不在这里直接发</h3><p><code>Write()</code> 的调用方是 <code>Server</code> 的业务线程（<code>Server.cpp:113</code> 写响应、<code>Server.cpp:62</code> 的 <code>WriterLoop</code> 写通知），而 <code>httplib::DataSink</code> <strong>只存在于处理这条 SSE response 的那个 provider 栈帧里</strong>。业务线程手里根本没有 <code>sink</code>，就算有，多线程同时往一个 socket 写也会把 SSE 帧切碎（<code>data: &#123;...&#125;\n\n</code> 写到一半被插进另一条）。所以：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Write() ≠ sink.write()</span><br><span class="line">Write() = 生产者，把活交给 provider 线程</span><br></pre></td></tr></table></figure>
+<h3 id="client-connected-检查的代价"><a href="#client-connected-检查的代价" class="headerlink" title="client_connected_ 检查的代价"></a><code>client_connected_</code> 检查的代价</h3><p>没有客户端时直接丢消息，这是”单客户端假设”的直接后果。它的副作用很隐蔽：<strong>客户端断线重连的那几秒里，正在处理的请求的响应会被静默丢掉</strong>——不是报错，不是排队，是 <code>return</code>。日志里只有一行 TRACE，默认级别根本看不到。<br><code>notify_one()</code> 在锁外，这点是对的；但 provider 侧用的是 <code>wait_for</code>，就算通知丢了（notify 发生在 <code>wait</code> 之前），最多也只是多等 100ms，不会死锁。</p>
+<hr>
+<h2 id="五、Read-：消费者，以及第-46-行那个写反的判断（35–57）"><a href="#五、Read-：消费者，以及第-46-行那个写反的判断（35–57）" class="headerlink" title="五、Read()：消费者，以及第 46 行那个写反的判断（35–57）"></a>五、<code>Read()</code>：消费者，以及第 46 行那个写反的判断（35–57）</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::unique_lock&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(incoming_mutex_)</span></span>;</span><br><span class="line"></span><br><span class="line"><span class="built_in">LOG</span>(TRACE) &lt;&lt; <span class="string">&quot;WAITING FOR LOCK TO BE RELEASED&quot;</span> &lt;&lt; std::endl;   <span class="comment">// 这行日志文案是错的，见下</span></span><br><span class="line"></span><br><span class="line">incoming_cv_.<span class="built_in">wait</span>(lock, [<span class="keyword">this</span>]() &#123;</span><br><span class="line">    <span class="keyword">return</span> !incoming_messages_.<span class="built_in">empty</span>() || !server_running_.<span class="built_in">load</span>();</span><br><span class="line">&#125;);</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (!server_running_.<span class="built_in">load</span>() &amp;&amp; !incoming_messages_.<span class="built_in">empty</span>()) &#123;   <span class="comment">// ← 这里少了一个 !</span></span><br><span class="line">    <span class="keyword">return</span> &#123;<span class="number">0</span>, <span class="string">&quot;&quot;</span>&#125;;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (!incoming_messages_.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">    std::string message = incoming_messages_.<span class="built_in">front</span>();</span><br><span class="line">    incoming_messages_.<span class="built_in">pop</span>();</span><br><span class="line">    <span class="keyword">return</span> &#123;message.<span class="built_in">length</span>(), message&#125;;     </span><br><span class="line">&#125; <span class="keyword">else</span> &#123;</span><br><span class="line">    <span class="keyword">return</span> &#123;<span class="number">0</span>, <span class="string">&quot;&quot;</span>&#125;;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h3 id="为什么必须-unique-lock-而不是-lock-guard"><a href="#为什么必须-unique-lock-而不是-lock-guard" class="headerlink" title="为什么必须 unique_lock 而不是 lock_guard"></a>为什么必须 <code>unique_lock</code> 而不是 <code>lock_guard</code></h3><p><code>wait()</code> 需要在睡眠期间<strong>自动释放</strong> mutex、醒来后<strong>自动重新获取</strong>，<code>lock_guard</code> 没有这个能力。这也是那句 <code>WAITING FOR LOCK TO BE RELEASED</code> 日志尴尬的地方：<code>unique_lock</code> 构造完当前线程<strong>正持着锁</strong>，真正释放发生在 <code>wait()</code> 内部，所以这行日志读起来像”我在等锁”，实际是”我拿着锁准备睡”。</p>
+<h3 id="谓词只有两个理由能醒"><a href="#谓词只有两个理由能醒" class="headerlink" title="谓词只有两个理由能醒"></a>谓词只有两个理由能醒</h3><p><code>!incoming_messages_.empty()</code>（有活干）或 <code>!server_running_.load()</code>（该下班了）。<strong>注意 <code>client_connected_</code> 不在这里</strong>，这直接决定了下面这个行为：</p>
+<blockquote>
+<p>客户端断开后，<code>Read()</code> 仍然阻塞；<code>Server::Connect</code> 的 <code>while (!isStopping_)</code> 也不会退出。进程活着、端口还在听，等下一个 <code>GET /sse</code> 接上来继续干活。<br>这既是”能重连”的原因，也是”客户端走了服务端还以为有人在”的原因——两条都是同一个设计选择的副作用。</p>
+</blockquote>
+<h3 id="第-46-行：意图是”排空”，写出来是”丢弃”"><a href="#第-46-行：意图是”排空”，写出来是”丢弃”" class="headerlink" title="第 46 行：意图是”排空”，写出来是”丢弃”"></a>第 46 行：意图是”排空”，写出来是”丢弃”</h3><p>作者想表达的是”服务端已停 <strong>且</strong> 队列空了才返回空”，正确写法应该是 <code>&amp;&amp; incoming_messages_.empty()</code>。现在写成了 <code>&amp;&amp; !incoming_messages_.empty()</code>，后果：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>期望</th>
+<th>实际</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>运行中，队列有消息</td>
+<td>取一条</td>
+<td>取一条 ✅</td>
+</tr>
+<tr>
+<td>运行中，队列空</td>
+<td>阻塞</td>
+<td>阻塞 ✅</td>
+</tr>
+<tr>
+<td>已 Stop，队列空</td>
+<td>返回 <code>&#123;0,&quot;&quot;&#125;</code> 退出</td>
+<td>走 else 返回 <code>&#123;0,&quot;&quot;&#125;</code> ✅（碰巧对）</td>
+</tr>
+<tr>
+<td>已 Stop，队列还有消息</td>
+<td>先把剩下的处理完</td>
+<td><strong>立刻返回 <code>&#123;0,&quot;&quot;&#125;</code>，消息丢掉</strong> ❌</td>
+</tr>
+<tr>
+<td>最后一行就是 <code>Server::Connect</code> 里那个 <code>if (length == 0 &amp;&amp; json_string.empty())</code> 分支（<code>Server.cpp:96</code>），它会打印 “potentially client disconnected” 然后退出——<strong>关服务时最后几条请求无声消失</strong>，日志还甩锅给客户端。</td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="六、SetupRoutes-：四条端点，各管一件事（115–131）"><a href="#六、SetupRoutes-：四条端点，各管一件事（115–131）" class="headerlink" title="六、SetupRoutes()：四条端点，各管一件事（115–131）"></a>六、<code>SetupRoutes()</code>：四条端点，各管一件事（115–131）</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">server_-&gt;<span class="built_in">Get</span>(<span class="string">&quot;/sse&quot;</span>, [<span class="keyword">this</span>](<span class="type">const</span> httplib::Request&amp; req, httplib::Response&amp; res) &#123;</span><br><span class="line">    <span class="built_in">HandleSSEConnection</span>(req, res);</span><br><span class="line">&#125;);</span><br><span class="line"></span><br><span class="line">server_-&gt;<span class="built_in">Post</span>(<span class="string">&quot;/message&quot;</span>, [<span class="keyword">this</span>](<span class="type">const</span> httplib::Request&amp; req, httplib::Response&amp; res) &#123;</span><br><span class="line">    <span class="built_in">HandlePostMessage</span>(req, res);</span><br><span class="line">&#125;);</span><br><span class="line"></span><br><span class="line">server_-&gt;<span class="built_in">Get</span>(<span class="string">&quot;/health&quot;</span>, [](<span class="type">const</span> httplib::Request&amp; req, httplib::Response&amp; res) &#123;</span><br><span class="line">    res.<span class="built_in">set_content</span>(<span class="string">&quot;&#123;\&quot;status\&quot;: \&quot;ok\&quot;&#125;&quot;</span>, <span class="string">&quot;application/json&quot;</span>);</span><br><span class="line">&#125;);</span><br><span class="line"></span><br><span class="line">server_-&gt;<span class="built_in">Options</span>(<span class="string">&quot;/.*&quot;</span>, [](<span class="type">const</span> httplib::Request&amp; req, httplib::Response&amp; res) &#123;</span><br><span class="line">    <span class="built_in">HandleOptionsRequest</span>(req, res);</span><br><span class="line">&#125;);</span><br></pre></td></tr></table></figure>
+<table>
+<thead>
+<tr>
+<th>端点</th>
+<th>方法</th>
+<th>作用</th>
+<th>返回</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>/sse</code></td>
+<td>GET</td>
+<td>建立 Server→Client 长连接，第一件事是发 endpoint 事件</td>
+<td><code>text/event-stream</code> 流，永不主动收尾</td>
+</tr>
+<tr>
+<td><code>/message</code></td>
+<td>POST</td>
+<td>Client→Server 唯一入口，body 就是一条 JSON-RPC</td>
+<td>200 &#x2F; 400 空 body &#x2F; 503 无 SSE 连接</td>
+</tr>
+<tr>
+<td><code>/health</code></td>
+<td>GET</td>
+<td>探活，不进 MCP 业务</td>
+<td><code>&#123;&quot;status&quot;: &quot;ok&quot;&#125;</code></td>
+</tr>
+<tr>
+<td><code>/.*</code></td>
+<td>OPTIONS</td>
+<td>浏览器跨域预检</td>
+<td>200 + CORS 头</td>
+</tr>
+<tr>
+<td>两个细节：</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<ol>
+<li>路由写的是 <strong><code>/message</code>（单数）</strong>，不是早期 MCP 文档里常见的 <code>/messages</code>。写错一个字母就是 404，日志里连 MCP 层都进不去。</li>
+<li>后三个 lambda 都是 <code>[]</code>（不捕获 <code>this</code>），因为 <code>HandleOptionsRequest</code> 和 <code>SetCORSHeaders</code> 在 <code>SseTransport.h:45-46</code> 里声明成了 **<code>static</code>**。改成普通成员函数就必须写 <code>[this]</code>，否则编译不过。</li>
+<li><code>/health</code> 的 lambda 顺手漏了一件事：**它没有调用 <code>SetCORSHeaders</code>**，别的三个端点都调了。浏览器跨域探活会凉。</li>
+</ol>
+<hr>
+<h2 id="七、HandleSSEConnection-：SSE-的全部戏都在这个-provider-里（133–232）"><a href="#七、HandleSSEConnection-：SSE-的全部戏都在这个-provider-里（133–232）" class="headerlink" title="七、HandleSSEConnection()：SSE 的全部戏都在这个 provider 里（133–232）"></a>七、<code>HandleSSEConnection()</code>：SSE 的全部戏都在这个 provider 里（133–232）</h2><h3 id="7-1-先把请求抄进日志（134–144）"><a href="#7-1-先把请求抄进日志（134–144）" class="headerlink" title="7.1 先把请求抄进日志（134–144）"></a>7.1 先把请求抄进日志（134–144）</h3><p>进来先用 <code>for</code> 把 <code>req.headers</code> 全部打一遍，再打 method &#x2F; path &#x2F; version &#x2F; remote_addr &#x2F; remote_port。纯诊断用但极实用：<code>build/logs/mcp-server_*.log</code> 里能直接看到客户端发来的 <code>Accept: text/event-stream</code> 和对端地址端口；代价是 DEBUG 级别下每个连接刷十几行。</p>
+<h3 id="7-2-设响应头-翻状态（146–152）"><a href="#7-2-设响应头-翻状态（146–152）" class="headerlink" title="7.2 设响应头 + 翻状态（146–152）"></a>7.2 设响应头 + 翻状态（146–152）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">SetCORSHeaders</span>(res);</span><br><span class="line"><span class="comment">//res.set_header(&quot;Content-Type&quot;, &quot;text/event-stream&quot;);</span></span><br><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Cache-Control&quot;</span>, <span class="string">&quot;no-cache&quot;</span>);</span><br><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Connection&quot;</span>, <span class="string">&quot;keep-alive&quot;</span>);</span><br><span class="line"></span><br><span class="line">client_connected_.<span class="built_in">store</span>(<span class="literal">true</span>);</span><br><span class="line">sse_active_.<span class="built_in">store</span>(<span class="literal">true</span>);</span><br></pre></td></tr></table></figure>
+<p>第 147 行那行注释是本仓库最有价值的一行注释，单独放在下一节讲。这里先注意<strong>状态翻转发生在注册 provider 之前</strong>——所以只要 <code>GET /sse</code> 的 handler 一进来，<code>/message</code> 就立刻能收（503 消失），哪怕 endpoint 事件还没发出去。</p>
+<h3 id="7-3-交出生成-body-的能力（154–156）"><a href="#7-3-交出生成-body-的能力（154–156）" class="headerlink" title="7.3 交出生成 body 的能力（154–156）"></a>7.3 交出生成 body 的能力（154–156）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">res.<span class="built_in">set_content_provider</span>(</span><br><span class="line">    <span class="string">&quot;text/event-stream&quot;</span>,</span><br><span class="line">    [<span class="keyword">this</span>](<span class="type">size_t</span> offset, httplib::DataSink&amp; sink) -&gt; <span class="type">bool</span> &#123;</span><br></pre></td></tr></table></figure>
+<p><code>set_content_provider</code> **不是”现在就开始流”**，而是”把’如何持续产生 body’登记给 httplib”。真正的调用发生在这条连接的处理线程里：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// httplib.h:4687-4704（write_content_without_length）</span></span><br><span class="line"><span class="keyword">while</span> (data_available &amp;&amp; !<span class="built_in">is_shutting_down</span>()) &#123;</span><br><span class="line">    <span class="keyword">if</span> (!strm.<span class="built_in">wait_writable</span>())              <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> (!<span class="built_in">content_provider</span>(offset, <span class="number">0</span>, data_sink)) <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">    ...</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>这张图说明了三件事，都很关键：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">provider 返回 true  → httplib 立刻再调一次（没有 sleep！）</span><br><span class="line">provider 返回 false → 循环结束 → response 结束 → 连接关闭</span><br><span class="line">is_shutting_down()  → server_-&gt;stop() 之后为真 → 循环自己退出</span><br></pre></td></tr></table></figure>
+<ol>
+<li><strong>“节奏”是 provider 自己控制的</strong>。httplib 是死循环狂调，所以是那个 <code>wait_for(100ms)</code> 在给整个 SSE 流限速，空闲时每秒醒 10 次。</li>
+<li><strong>这条连接会一直占着 httplib 线程池里的一个线程</strong>（默认 <code>max(8, 硬件线程数-1)</code>，<code>httplib.h:129-133</code>）。来 8 个 SSE 客户端，整个 server 就满了——这是单客户端假设之外的另一层天花板。</li>
+<li><code>terminate()</code> 返回 false 就等于<strong>关连接</strong>，不是”暂停”。</li>
+</ol>
+<h3 id="7-4-first-call-last-ping-为什么是-static-thread-local（157–160）"><a href="#7-4-first-call-last-ping-为什么是-static-thread-local（157–160）" class="headerlink" title="7.4 first_call &#x2F; last_ping 为什么是 static thread_local（157–160）"></a>7.4 <code>first_call</code> &#x2F; <code>last_ping</code> 为什么是 <code>static thread_local</code>（157–160）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">using</span> clock = std::chrono::steady_clock;</span><br><span class="line"><span class="type">static</span> <span class="keyword">thread_local</span> <span class="type">bool</span> first_call = <span class="literal">true</span>;</span><br><span class="line"><span class="type">static</span> <span class="keyword">thread_local</span> <span class="keyword">auto</span> last_ping = clock::<span class="built_in">now</span>();</span><br><span class="line"><span class="type">const</span> <span class="keyword">auto</span> ping_interval = std::chrono::<span class="built_in">seconds</span>(<span class="number">15</span>);</span><br></pre></td></tr></table></figure>
+<p><code>static</code> 是因为要跨多次 provider 调用保持状态；<code>thread_local</code> 是因为不想让两个线程打架。但它**不是”每条连接一份”**，而是”每个线程一份”：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">thread_local  =  per-thread      ≠  per-connection</span><br></pre></td></tr></table></figure>
+<p>httplib 的 worker 会被复用，于是出现了这个非常坑的现象：</p>
+<ul>
+<li>第一条连接（线程 A，<code>first_call == true</code>）→ 正常收到 <code>event: endpoint</code>；</li>
+<li>客户端断开，线程 A 被回收；</li>
+<li>第二条连接<strong>又落到线程 A</strong> → <code>first_call</code> 已经是 false → <strong>不发 endpoint 事件</strong> → MCP SDK 客户端拿不到 POST 地址，一直等，最后超时；</li>
+<li>如果第二条落到线程 B，则一切正常。<br>这就是”第一次跑通、重启客户端就卡住”这类灵异问题的来源。正解是把 <code>first_call</code>&#x2F;<code>last_ping</code> 放进一个 per-connection 的 <code>shared_ptr</code> 状态里，用 lambda 捕获（<code>set_content_provider</code> 支持 <code>resource_releaser</code>，连接结束时释放）。</li>
+</ul>
+<h3 id="7-5-terminate：所有失败路径共用的收尾（162–168）"><a href="#7-5-terminate：所有失败路径共用的收尾（162–168）" class="headerlink" title="7.5 terminate：所有失败路径共用的收尾（162–168）"></a>7.5 <code>terminate</code>：所有失败路径共用的收尾（162–168）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">auto</span> terminate = [<span class="keyword">this</span>]() &#123;</span><br><span class="line">    sse_active_.<span class="built_in">store</span>(<span class="literal">false</span>);</span><br><span class="line">    client_connected_.<span class="built_in">store</span>(<span class="literal">false</span>);</span><br><span class="line">    incoming_cv_.<span class="built_in">notify_all</span>();</span><br><span class="line">    outgoing_cv_.<span class="built_in">notify_all</span>();</span><br><span class="line">    <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+<p>它一次干完三件事：<strong>翻状态、叫醒所有睡着的人、告诉 httplib 结束流</strong>（<code>return false</code> 被转成 <code>return terminate()</code>）。注意 <code>notify_all()</code> 不是”杀线程”，只是把人叫醒；醒来的线程会重新检查谓词——<code>Read()</code> 的谓词只认 <code>server_running_</code>，所以它醒了发现条件不成立，继续睡。<strong>这也是”客户端断了但服务端不退出”的机制来源。</strong></p>
+<h3 id="7-6-第一个事件必须是-endpoint（171–181）"><a href="#7-6-第一个事件必须是-endpoint（171–181）" class="headerlink" title="7.6 第一个事件必须是 endpoint（171–181）"></a>7.6 第一个事件必须是 endpoint（171–181）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (first_call) &#123;</span><br><span class="line">    first_call = <span class="literal">false</span>;</span><br><span class="line"></span><br><span class="line">    std::string sessionId = vx::utils::SessionBuilder::<span class="built_in">GenerateUniqueSessionId</span>();</span><br><span class="line">    std::string event_endpoint = <span class="string">&quot;event: endpoint\ndata: /message?sessionId=&quot;</span> + sessionId + <span class="string">&quot;\n\n&quot;</span>;</span><br><span class="line">    <span class="keyword">if</span>(!sink.<span class="built_in">write</span>(event_endpoint.<span class="built_in">data</span>(), event_endpoint.<span class="built_in">size</span>())) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Failed to write event endpoint&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">        <span class="keyword">return</span> <span class="built_in">terminate</span>();</span><br><span class="line">    &#125;</span><br><span class="line">    last_ping = clock::<span class="built_in">now</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><strong>为什么 SSE 非要先发一个 endpoint 事件？</strong> 因为 SSE 是单向的：这条 <code>GET</code> 只能 Server→Client。客户端拿到流之后，手里没有任何信息告诉它”我的请求该 POST 到哪里”——是 <code>/message</code>？<code>/messages</code>？还是带 session 的 <code>/mcp?session=xxx</code>？这个地址是<strong>服务端决定的、可能随部署&#x2F;会话变化</strong>，客户端猜不出来。所以协议约定：服务端在这条流的<strong>第一条事件</strong>里把地址告诉客户端，客户端解析后往那儿 POST。少发这一条，客户端就只能干等。<br><code>sessionId</code> 来自 <code>SessionBuilder::GenerateUniqueSessionId()</code>（<code>utils/SessionBuilder.h:13-24</code>）：微秒时间戳 + 随机数，<code>std::hex</code> 输出：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">auto</span> timestamp = std::chrono::<span class="built_in">duration_cast</span>&lt;std::chrono::microseconds&gt;(now.<span class="built_in">time_since_epoch</span>()).<span class="built_in">count</span>();</span><br><span class="line"><span class="type">static</span> std::random_device rd;</span><br><span class="line"><span class="function"><span class="type">static</span> std::mt19937 <span class="title">gen</span><span class="params">(rd())</span></span>;</span><br><span class="line"><span class="type">static</span> std::uniform_int_distribution&lt;&gt; dis;</span><br><span class="line">ss &lt;&lt; std::hex &lt;&lt; timestamp &lt;&lt; <span class="string">&quot;-&quot;</span> &lt;&lt; <span class="built_in">dis</span>(gen);</span><br></pre></td></tr></table></figure>
+<p><strong>但这个 id 发出去就没人管了</strong>（这一点第九节和”已知问题”都会算账）：</p>
+<ul>
+<li><code>HandlePostMessage</code> 从不读 <code>req.params</code>，也不校验 <code>sessionId</code>；</li>
+<li>全仓库 grep <code>RemoveSession</code> 零命中，没有会话注册表，也没有清理；</li>
+<li>所以 <code>sessionId</code> 目前是<strong>装饰性</strong>的：能保证唯一，但不承担任何路由或隔离职责。</li>
+</ul>
+<h3 id="7-7-心跳：-ping（183–190）"><a href="#7-7-心跳：-ping（183–190）" class="headerlink" title="7.7 心跳：: ping（183–190）"></a>7.7 心跳：<code>: ping</code>（183–190）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span>(clock::<span class="built_in">now</span>() - last_ping &gt;= ping_interval) &#123;</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span>* ping = <span class="string">&quot;: ping\n\n&quot;</span>;</span><br><span class="line">    <span class="keyword">if</span>(!sink.<span class="built_in">write</span>(ping, std::<span class="built_in">strlen</span>(ping))) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Keep-alive write failed, client likely disconnected&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">        <span class="keyword">return</span> <span class="built_in">terminate</span>();</span><br><span class="line">    &#125;</span><br><span class="line">    last_ping = clock::<span class="built_in">now</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>SSE 里冒号开头的是<strong>注释行</strong>，客户端会整行忽略。所以 <code>: ping</code> 不产生任何业务事件，它只干三件事：</p>
+<ol>
+<li><strong>喂中间设备</strong>：Nginx&#x2F;ELB&#x2F;公司网关都有 idle timeout（常见 60s），15 秒一次的流量能让它们别掐连接；</li>
+<li><strong>探测半开连接</strong>：TCP 层的半开（拔网线、休眠）读操作可能永远不返回，但<strong>写</strong>会失败——<code>sink.write</code> 返回 false 就是唯一的死亡信号；</li>
+<li><strong>给日志一个时间基准</strong>：配合 <code>last_ping</code> 你就能判断”客户端是在第几个心跳周期挂的”。<br>注意心跳是<strong>被动检查</strong>：provider 每 100ms 轮一次，只有轮到了才可能发现超时。所以 15s 是上限不是精确值，抖动最多 100ms。</li>
+</ol>
+<h3 id="7-8-等消息、解锁、再发（192–221）"><a href="#7-8-等消息、解锁、再发（192–221）" class="headerlink" title="7.8 等消息、解锁、再发（192–221）"></a>7.8 等消息、解锁、再发（192–221）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::unique_lock&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(outgoing_mutex_)</span></span>;</span><br><span class="line">outgoing_cv_.<span class="built_in">wait_for</span>(lock, std::chrono::<span class="built_in">milliseconds</span>(<span class="number">100</span>), [<span class="keyword">this</span>]() &#123;</span><br><span class="line">    <span class="keyword">return</span> !outgoing_messages_.<span class="built_in">empty</span>() || !sse_active_.<span class="built_in">load</span>();</span><br><span class="line">&#125;);</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(!sse_active_.<span class="built_in">load</span>()) &#123;</span><br><span class="line">    <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;SSE connection terminating (inactive)&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">terminate</span>();</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">ifdef</span> CPPHTTPLIB_HAS_SINK_IS_WRITABLE</span></span><br><span class="line"><span class="keyword">if</span>(!sink.<span class="built_in">is_writable</span>()) &#123; ... <span class="keyword">return</span> <span class="built_in">terminate</span>(); &#125;</span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(!outgoing_messages_.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">    std::string message = outgoing_messages_.<span class="built_in">front</span>();</span><br><span class="line">    outgoing_messages_.<span class="built_in">pop</span>();</span><br><span class="line">    lock.<span class="built_in">unlock</span>();</span><br><span class="line"></span><br><span class="line">    std::string sse_message = <span class="string">&quot;data: &quot;</span> + message + <span class="string">&quot;\n\n&quot;</span>;</span><br><span class="line">    <span class="keyword">if</span>(!sink.<span class="built_in">write</span>(sse_message.<span class="built_in">data</span>(), sse_message.<span class="built_in">size</span>())) &#123;</span><br><span class="line">        <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Failed to write SSE message&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">        <span class="keyword">return</span> <span class="built_in">terminate</span>();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">return</span> <span class="literal">true</span>; <span class="comment">// Continue streaming</span></span><br></pre></td></tr></table></figure>
+<p>逐点解释：</p>
+<table>
+<thead>
+<tr>
+<th>动作</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>wait_for</code> 而不是 <code>wait</code></td>
+<td>provider 必须<strong>周期性</strong>回来检查心跳和退出条件；永久等待会让 15s 心跳永远发不出去</td>
+</tr>
+<tr>
+<td>100ms 这个值</td>
+<td>心跳粒度 15s，100ms 轮询足够细；再小就是空转烧 CPU</td>
+</tr>
+<tr>
+<td>谓词带 <code>!sse_active_</code></td>
+<td>让 <code>terminate()</code> 的 <code>notify_all()</code> 真能把这里叫醒</td>
+</tr>
+<tr>
+<td><code>lock.unlock()</code> 再写</td>
+<td>网络写可能很慢，<strong>临界区里不做 IO</strong>；消息已经复制到局部变量，锁的使命结束了</td>
+</tr>
+<tr>
+<td><code>data: </code> + <code>\n\n</code></td>
+<td>SSE 帧：<code>data:</code> 行 + <strong>空行</strong>表示一条事件结束。少一个 <code>\n</code> 客户端就憋着不发</td>
+</tr>
+<tr>
+<td><code>return true</code></td>
+<td>告诉 httplib”流没结束，接着调我”</td>
+</tr>
+<tr>
+<td><strong><code>#ifdef CPPHTTPLIB_HAS_SINK_IS_WRITABLE</code> 这段是死代码。</strong> <code>httplib.h</code> 里根本没有定义这个宏（grep 零命中），而且 0.20.0 的 <code>DataSink::is_writable</code> 是个 <code>std::function&lt;bool()&gt;</code> 成员（<code>httplib.h:552</code>），不是方法，写了 <code>sink.is_writable()</code> 也编不过。所以别指望它兜底——<strong>真正能发现断线只有 <code>sink.write</code> 的返回值</strong>。</td>
+<td></td>
+</tr>
+</tbody></table>
+<h3 id="7-9-异常两条，兜底一条（223–229）"><a href="#7-9-异常两条，兜底一条（223–229）" class="headerlink" title="7.9 异常两条，兜底一条（223–229）"></a>7.9 异常两条，兜底一条（223–229）</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">&#125; <span class="built_in">catch</span> (<span class="type">const</span> std::exception&amp; e) &#123;</span><br><span class="line">    <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Exception in SSE content provider: &quot;</span> &lt;&lt; e.<span class="built_in">what</span>() &lt;&lt; std::endl;</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">terminate</span>();</span><br><span class="line">&#125; <span class="built_in">catch</span> (...) &#123;</span><br><span class="line">    <span class="built_in">LOG</span>(ERROR) &lt;&lt; <span class="string">&quot;Unknown exception in SSE connection&quot;</span> &lt;&lt; std::endl;</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">terminate</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>provider 是<strong>框架回调边界</strong>，异常绝不能穿出去（穿到 httplib 的线程里就是 <code>std::terminate</code>）。catch 完统一走 <code>terminate()</code>，保证状态和唤醒都收拾干净。代价是：<strong>异常被降级成一行日志，之后这条连接就静默关了</strong>，上层看不到任何错误码。</p>
+<hr>
+<h2 id="八、那行被注释掉的-Content-Type：一个真实踩过的坑"><a href="#八、那行被注释掉的-Content-Type：一个真实踩过的坑" class="headerlink" title="八、那行被注释掉的 Content-Type：一个真实踩过的坑"></a>八、那行被注释掉的 <code>Content-Type</code>：一个真实踩过的坑</h2><p>第 147 行：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">SetCORSHeaders</span>(res);</span><br><span class="line"><span class="comment">//res.set_header(&quot;Content-Type&quot;, &quot;text/event-stream&quot;);</span></span><br><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Cache-Control&quot;</span>, <span class="string">&quot;no-cache&quot;</span>);</span><br></pre></td></tr></table></figure>
+<h3 id="坑是怎么形成的"><a href="#坑是怎么形成的" class="headerlink" title="坑是怎么形成的"></a>坑是怎么形成的</h3><p>直觉上你会觉得 <code>set_content_provider(&quot;text/event-stream&quot;, ...)</code> 的第一个参数是”给 provider 用的元数据”。<strong>不是。</strong> 它内部第一件事就是设 header（<code>httplib.h:5991-5999</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="keyword">inline</span> <span class="type">void</span> <span class="title">Response::set_content_provider</span><span class="params">(</span></span></span><br><span class="line"><span class="params"><span class="function">        <span class="type">const</span> std::string &amp;content_type, ContentProviderWithoutLength provider, ...)</span> </span>&#123;</span><br><span class="line">    <span class="built_in">set_header</span>(<span class="string">&quot;Content-Type&quot;</span>, content_type);     <span class="comment">// ← 就是这里</span></span><br></pre></td></tr></table></figure>
+<p>而 <code>Response::headers</code> 是个 **<code>unordered_multimap</code>**（<code>httplib.h:521-523</code>），<code>set_header</code> 是 <code>emplace</code>（不覆盖）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">using</span> Headers = std::unordered_multimap&lt;std::string, std::string, detail::case_ignore::hash, ...&gt;;</span><br></pre></td></tr></table></figure>
+<p>于是”手动设一次 + provider 里再设一次”&#x3D; <strong>同一个字段两条记录</strong>，最后 <code>header_writer_</code> 把每条都写成一行（<code>httplib.h:6687-6688</code>），线上报文长这样：</p>
+<figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">HTTP/1.1</span> <span class="number">200</span> OK</span><br><span class="line"><span class="attribute">Content-Type</span><span class="punctuation">: </span>text/event-stream</span><br><span class="line">...</span><br><span class="line"><span class="attribute">Content-Type</span><span class="punctuation">: </span>text/event-stream      ← 第二条，顺序还不保证（unordered_multimap）</span><br></pre></td></tr></table></figure>
+<p><code>curl -v</code> 只是把它当两行普通头打印出来，看着”一切正常”，所以这个 bug 在手工测试阶段几乎发现不了。</p>
+<h3 id="为什么客户端会翻脸"><a href="#为什么客户端会翻脸" class="headerlink" title="为什么客户端会翻脸"></a>为什么客户端会翻脸</h3><p><code>Content-Type</code> 是<strong>单值字段</strong>（RFC 9110 里它不是可合并的 list 型头），同一条响应里出现两次就是协议违规，客户端分两派：</p>
+<ul>
+<li>宽松派（部分 curl &#x2F; 浏览器实现）：取第一条，能跑；</li>
+<li>严格派：判非法。<strong>MCP Python SDK 就属于后者</strong>——它建 SSE 流时会把响应头按 HTTP 规则合并，拿到的是 <code>text/event-stream, text/event-stream</code>，而 SDK 的校验期望的是<strong>干干净净的一个 <code>text/event-stream</code><strong>，于是直接抛 <code>SSEError</code>。<br>最坑的是症状：</strong>服务端日志里什么都没有</strong>（provider 一次都没被调用，因为 <code>res</code> 组装阶段就出错了），客户端那边只看到一句 SSE 建立失败。第一次遇到时很容易去查网络、查防火墙、查端口，其实就多了一行 header。</li>
+</ul>
+<h3 id="正确做法"><a href="#正确做法" class="headerlink" title="正确做法"></a>正确做法</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">✅ 只在一处设置：删掉手动 set_header，交给 set_content_provider 的 content_type 参数</span><br><span class="line">✅ 当前源码就是这么做的（147 行保留成注释，防后人再加回来）</span><br><span class="line">❌ 手动 set_header + set_content_provider 传同样的值  → 两条头</span><br><span class="line">❌ 手动 set_header + set_content_provider 传 &quot;&quot;    → 仍会 emplace 一条空的 Content-Type</span><br><span class="line">❌ 两边都不设 → httplib 会兜底补 text/plain（httplib.h:6663-6666），客户端照样拒绝</span><br></pre></td></tr></table></figure>
+<p>一句话：<strong>这个头必须恰好出现一次，而”恰好一次”的唯一稳妥写法是不碰它。</strong></p>
+<hr>
+<h2 id="九、HandlePostMessage-：上行入口（234–259）"><a href="#九、HandlePostMessage-：上行入口（234–259）" class="headerlink" title="九、HandlePostMessage()：上行入口（234–259）"></a>九、<code>HandlePostMessage()</code>：上行入口（234–259）</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">SetCORSHeaders</span>(res);</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span>(!client_connected_.<span class="built_in">load</span>()) &#123;</span><br><span class="line">    res.status = <span class="number">503</span>;</span><br><span class="line">    res.<span class="built_in">set_content</span>(<span class="string">&quot;&#123;\&quot;error\&quot;: \&quot;No SSE connected\&quot;&#125;&quot;</span>, <span class="string">&quot;application/json&quot;</span>);</span><br><span class="line">    <span class="keyword">return</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">std::string message = req.body;</span><br><span class="line"><span class="keyword">if</span>(message.<span class="built_in">empty</span>()) &#123;</span><br><span class="line">    res.status = <span class="number">400</span>;</span><br><span class="line">    res.<span class="built_in">set_content</span>(<span class="string">&quot;&#123;\&quot;error\&quot;: \&quot;Empty message\&quot;&#125;&quot;</span>, <span class="string">&quot;application/json&quot;</span>);</span><br><span class="line">    <span class="keyword">return</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="built_in">LOG</span>(DEBUG) &lt;&lt; <span class="string">&quot;Received message via POST: &quot;</span> &lt;&lt; message &lt;&lt; std::endl;</span><br><span class="line">&#123;</span><br><span class="line">    <span class="function">std::lock_guard&lt;std::mutex&gt; <span class="title">lock</span><span class="params">(incoming_mutex_)</span></span>;</span><br><span class="line">    incoming_messages_.<span class="built_in">push</span>(message);</span><br><span class="line">&#125;</span><br><span class="line">incoming_cv_.<span class="built_in">notify_one</span>();</span><br><span class="line"></span><br><span class="line">res.status = <span class="number">200</span>;</span><br><span class="line">res.<span class="built_in">set_content</span>(<span class="string">&quot;&#123;\&quot;status\&quot;: \&quot;Message received\&quot;&#125;&quot;</span>, <span class="string">&quot;application/json&quot;</span>);</span><br></pre></td></tr></table></figure>
+<p>异常分支一张表：</p>
+<table>
+<thead>
+<tr>
+<th>条件</th>
+<th>状态码</th>
+<th>body</th>
+<th>客户端该干什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>没有 SSE 连接</td>
+<td>503</td>
+<td><code>&#123;&quot;error&quot;: &quot;No SSE connected&quot;&#125;</code></td>
+<td>先 <code>GET /sse</code>，再 POST</td>
+</tr>
+<tr>
+<td>body 为空</td>
+<td>400</td>
+<td><code>&#123;&quot;error&quot;: &quot;Empty message&quot;&#125;</code></td>
+<td>检查序列化</td>
+</tr>
+<tr>
+<td>正常</td>
+<td>200</td>
+<td><code>&#123;&quot;status&quot;: &quot;Message received&quot;&#125;</code></td>
+<td>什么都别干，答案会从 SSE 流回来</td>
+</tr>
+<tr>
+<td><strong>200 的语义必须说清楚：它只代表”消息进队列了”，不代表”请求处理完了”。</strong> 真正的处理在 <code>Read()</code> → <code>Server</code> 那一侧，结果从 <code>/sse</code> 推回来。所以：</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">POST 200  ≠  业务成功</span><br><span class="line">POST 200  =  &quot;收到，排上队了&quot;</span><br></pre></td></tr></table></figure>
+<p><strong>为什么没客户端就直接 503？</strong> 因为这个模型里响应只能从 SSE 流推回去。没有流，处理完也没地方送，干脆别收。<br><strong><code>sessionId</code> 在这里被完全忽略</strong>：<code>/message?sessionId=xxx</code> 的 query 被 httplib 解析进 <code>req.params</code>（<code>httplib.h:6630-6637</code>），handler 从头到尾没读过它。多客户端时这不是”隔离没做好”，而是”根本没隔离”——所有 POST 都涌进同一个 <code>incoming_messages_</code>。</p>
+<hr>
+<h2 id="十、CORS：五个头，一个都没少（266–272）"><a href="#十、CORS：五个头，一个都没少（266–272）" class="headerlink" title="十、CORS：五个头，一个都没少（266–272）"></a>十、CORS：五个头，一个都没少（266–272）</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Access-Control-Allow-Origin&quot;</span>, <span class="string">&quot;*&quot;</span>);</span><br><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Access-Control-Allow-Methods&quot;</span>, <span class="string">&quot;GET, POST, OPTIONS&quot;</span>);</span><br><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Access-Control-Allow-Headers&quot;</span>, <span class="string">&quot;Content-Type, Authorization, x-api-key&quot;</span>);</span><br><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Access-Control-Expose-Headers&quot;</span>, <span class="string">&quot;Content-Type, Authorization, x-api-key&quot;</span>);</span><br><span class="line">res.<span class="built_in">set_header</span>(<span class="string">&quot;Access-Control-Max-Age&quot;</span>, <span class="string">&quot;86400&quot;</span>);</span><br></pre></td></tr></table></figure>
+<table>
+<thead>
+<tr>
+<th>头</th>
+<th>作用</th>
+<th>坑</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Allow-Origin: *</code></td>
+<td>任何网页都能直连</td>
+<td>和 <code>Allow-Credentials: true</code> <strong>互斥</strong>，需要带 cookie 时必须回显具体 Origin</td>
+</tr>
+<tr>
+<td><code>Allow-Methods</code></td>
+<td>允许 GET&#x2F;POST&#x2F;OPTIONS</td>
+<td>浏览器 preflight 会核这个</td>
+</tr>
+<tr>
+<td><code>Allow-Headers</code></td>
+<td>允许客户端携带的请求头</td>
+<td>客户端加个自定义头（比如 <code>x-session-id</code>）就得往这里补</td>
+</tr>
+<tr>
+<td><code>Expose-Headers</code></td>
+<td>允许 JS <strong>读取</strong>响应头</td>
+<td>不设的话浏览器里拿不到自定义响应头</td>
+</tr>
+<tr>
+<td><code>Max-Age: 86400</code></td>
+<td>preflight 结果缓存 24 小时</td>
+<td>改 CORS 后老客户端可能还按缓存走，调试时记得禁缓存</td>
+</tr>
+<tr>
+<td><code>OPTIONS</code> handler（261–264）只做 <code>SetCORSHeaders</code> + <code>status = 200</code>，body 空。它不是 MCP 业务，<code>req</code> 参数根本没用。响应头统一走 <code>SetCORSHeaders</code> 的好处是四个端点（除 <code>/health</code>）行为一致；坏处是<strong>共享的 <code>static</code> 函数没法按端点微调</strong>。</td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="十一、三条真实链路"><a href="#十一、三条真实链路" class="headerlink" title="十一、三条真实链路"></a>十一、三条真实链路</h2><h3 id="链路一：客户端连上-sse，拿到-endpoint"><a href="#链路一：客户端连上-sse，拿到-endpoint" class="headerlink" title="链路一：客户端连上 /sse，拿到 endpoint"></a>链路一：客户端连上 <code>/sse</code>，拿到 endpoint</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">test/test-client-sse.py  →  SseServerParameters(url=&quot;http://localhost:8080/sse&quot;)</span><br><span class="line">  ▼</span><br><span class="line">httplib worker 线程 → HandleSSEConnection (133)</span><br><span class="line">  ├─ SetCORSHeaders + Cache-Control/Connection（146-149）</span><br><span class="line">  ├─ client_connected_ = true, sse_active_ = true（151-152）</span><br><span class="line">  ├─ set_content_provider(&quot;text/event-stream&quot;, lambda)（154）</span><br><span class="line">  └─ 第一次被调用：生成 sessionId（174）→</span><br><span class="line">       sink.write(&quot;event: endpoint\ndata: /message?sessionId=...\n\n&quot;)（176）→ wait_for(100ms)</span><br><span class="line">  ▼</span><br><span class="line">客户端解析 endpoint 事件，记下 POST 地址</span><br></pre></td></tr></table></figure>
+<h3 id="链路二：POST-message-→-Server-处理-→-结果从-SSE-流回去"><a href="#链路二：POST-message-→-Server-处理-→-结果从-SSE-流回去" class="headerlink" title="链路二：POST /message → Server 处理 → 结果从 SSE 流回去"></a>链路二：POST <code>/message</code> → Server 处理 → 结果从 SSE 流回去</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line">客户端 POST /message   &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;tools/list&quot;&#125;</span><br><span class="line">  ▼</span><br><span class="line">HandlePostMessage (234)：client_connected_ ? 否则 503 → body 空 ? 否则 400</span><br><span class="line">  ├─ lock(incoming_mutex_) → incoming_messages_.push (251-254)</span><br><span class="line">  └─ incoming_cv_.notify_one() → 200 &#123;&quot;status&quot;:&quot;Message received&quot;&#125;   ← 业务还没开始</span><br><span class="line">  ▼</span><br><span class="line">SSE::Read() 被唤醒 (42-44) → front/pop → 返回 &#123;len, json&#125;</span><br><span class="line">  ▼</span><br><span class="line">Server::Connect 循环 → json::parse → HandleRequest → 查 functionMap</span><br><span class="line">  ▼</span><br><span class="line">transport_-&gt;Write(response.dump())  (Server.cpp:113)</span><br><span class="line">  ▼</span><br><span class="line">SSE::Write (19) → outgoing_messages_.push → outgoing_cv_.notify_one()</span><br><span class="line">  ▼</span><br><span class="line">provider 被唤醒 (193) → front/pop → lock.unlock() → sink.write(&quot;data: &#123;...&#125;\n\n&quot;) (215)</span><br><span class="line">  ▼</span><br><span class="line">客户端收到 result</span><br></pre></td></tr></table></figure>
+<p>这条链路里 <strong>SSE 出现了两次</strong>：一次在 <code>Read()</code> 侧当消费者，一次在 provider 侧当生产者。同一个类、两条线程、零共享状态（除了那两个队列）。</p>
+<h3 id="链路三：服务端主动推通知（插件发起）"><a href="#链路三：服务端主动推通知（插件发起）" class="headerlink" title="链路三：服务端主动推通知（插件发起）"></a>链路三：服务端主动推通知（插件发起）</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">插件线程 → notifications-&gt;SendToClient(...)</span><br><span class="line">  ▼</span><br><span class="line">main.cpp:61 ClientNotificationCallbackImpl（加 notificationState 锁）</span><br><span class="line">  ▼</span><br><span class="line">Server::SendNotification → output_mutex_ 入队 → queue_cv_</span><br><span class="line">  ▼</span><br><span class="line">Server::WriterLoop (Server.cpp:58-62) → transport_-&gt;Write(notification)  ← 和响应走同一个 SSE::Write</span><br><span class="line">  ▼</span><br><span class="line">outgoing_messages_ → provider → sink.write(&quot;data: &#123;...&#125;\n\n&quot;)</span><br></pre></td></tr></table></figure>
+<p>关键点：<strong>响应和通知在 SSE 层是不区分的</strong>——都是 <code>outgoing_messages_</code> 里的一条字符串，都包成 <code>data: </code>。区分 <code>id</code>&#x2F;<code>method</code> 是 MCP 层的事，传输层只负责按顺序送出去。顺序由 <code>outgoing_mutex_</code> 保证，但因为 <code>Write()</code> 只是入队，<strong>真正的发送顺序取决于哪个线程先抢到锁</strong>，高并发下响应和通知可能交错（SSE 本身允许，客户端按 <code>id</code> 匹配）。</p>
+<hr>
+<h2 id="十二、已知问题：按严重程度排"><a href="#十二、已知问题：按严重程度排" class="headerlink" title="十二、已知问题：按严重程度排"></a>十二、已知问题：按严重程度排</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>问题</th>
+<th>位置</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><strong>单客户端假设</strong>：<code>client_connected_</code>&#x2F;<code>sse_active_</code> 是全局单值</td>
+<td><code>h:52,63</code></td>
+<td>第二个客户端连上来，两个 provider 抢同一个 <code>outgoing_messages_</code>，消息被劈成两半各收一部分；状态互相覆盖</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong><code>Read()</code> 第 46 行判断写反</strong></td>
+<td>46</td>
+<td>关服务时队列里剩余消息被丢弃，日志还报”客户端断开”</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong><code>first_call</code> 是 <code>thread_local</code> 不是 per-connection</strong></td>
+<td>158</td>
+<td>线程复用后第二个客户端拿不到 endpoint 事件，永久挂起（详见 7.4）</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>sessionId 不校验、无会话表、无 <code>RemoveSession</code></strong></td>
+<td>174-175</td>
+<td>全仓库零命中；id 只是装饰，无法做多会话路由&#x2F;清理</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>队列无上限</strong></td>
+<td><code>h:56-57</code></td>
+<td>客户端不回读 &#x2F; provider 卡住时内存单增；没有背压、没有丢弃策略</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong><code>Stop()</code> 不置 <code>client_connected_</code>&#x2F;<code>sse_active_</code></strong></td>
+<td>92-109</td>
+<td>停止后 <code>Write()</code> 仍然往队列塞；依赖 provider 自己发现 <code>is_shutting_down()</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong><code>sleep_for(100ms)</code> 假启动同步</strong></td>
+<td>88</td>
+<td>慢启动时 <code>Start()</code> 返回 true 但端口未通</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong><code>is_writable</code> 分支是死代码</strong></td>
+<td>202-207</td>
+<td>宏未定义 + API 已变；断线检测只能靠 <code>sink.write</code> 返回值</td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>异常被降级成一行日志</strong></td>
+<td>223-228</td>
+<td>客户端连接静默关闭，上层无错误码</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>每个 SSE 连接长期占用一个线程池线程</strong></td>
+<td><code>httplib.h:129-133</code></td>
+<td>并发连接数 ≈ 线程数上限（默认 ≥8）</td>
+</tr>
+<tr>
+<td>11</td>
+<td><strong><code>/health</code> 缺 CORS 头</strong></td>
+<td>124-126</td>
+<td>浏览器跨域探活失败</td>
+</tr>
+<tr>
+<td>12</td>
+<td><strong>心跳 15s 无自适应</strong></td>
+<td>160</td>
+<td>代理 idle timeout 若小于 15s 仍会被掐；应可配置</td>
+</tr>
+<tr>
+<td>另外两个”看着像 bug 其实是设计选择”的：</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>客户端断开不退出 Server</strong>：<code>Read()</code> 的谓词不含 <code>client_connected_</code>，所以 <code>Connect</code> 会一直阻塞等新连接。想让”没有客户端就退出”，得把 <code>client_connected_</code> 加进谓词。</li>
+<li><strong><code>ReadAsync</code>&#x2F;<code>WriteAsync</code> 只是 <code>std::async</code> 包一层</strong>（59–70）：<code>[this]</code> 捕获意味着 <strong><code>SSE</code> 对象必须活得比 future 久</strong>，否则是悬空指针。它们不是非阻塞 IO。</li>
+</ul>
+<hr>
+<h2 id="索引"><a href="#索引" class="headerlink" title="索引"></a>索引</h2><table>
+<thead>
+<tr>
+<th>行（<code>SseTransport.cpp</code>）</th>
+<th>内容</th>
+<th>关联</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>8–13</td>
+<td>构造函数：<code>port_</code>&#x2F;<code>host_</code>&#x2F;<code>server_</code> + <code>SetupRoutes()</code></td>
+<td><code>SseTransport.h:17</code> 默认 8080&#x2F;127.0.0.1</td>
+</tr>
+<tr>
+<td>15–17</td>
+<td>析构 → <code>SSE::Stop()</code></td>
+<td>幂等，见 92</td>
+</tr>
+<tr>
+<td>19–33</td>
+<td><code>Write()</code>：<code>client_connected_</code> 早退 + 入队 + notify</td>
+<td>消费者在 209-218</td>
+</tr>
+<tr>
+<td>35–57</td>
+<td><code>Read()</code>：<code>wait</code> + <strong>46 行写反的判断</strong></td>
+<td><code>Server.cpp:95</code></td>
+</tr>
+<tr>
+<td>42–44</td>
+<td><code>wait</code> 谓词：有消息 or 停服</td>
+<td>不含 <code>client_connected_</code></td>
+</tr>
+<tr>
+<td>59–70</td>
+<td><code>ReadAsync</code> &#x2F; <code>WriteAsync</code>：<code>std::async</code> 包装</td>
+<td><code>ITransport.h:18-19</code></td>
+</tr>
+<tr>
+<td>72–90</td>
+<td><code>Start()</code>：起线程 <code>listen</code> + 100ms sleep</td>
+<td><code>httplib.h:6309</code> 线程池</td>
+</tr>
+<tr>
+<td>92–109</td>
+<td><code>Stop()</code>：置位 → <code>server_-&gt;stop()</code> → join → notify_all</td>
+<td><code>Server.cpp</code> 的 <code>Server::Stop</code></td>
+</tr>
+<tr>
+<td>115–131</td>
+<td><code>SetupRoutes()</code>：<code>/sse</code>、<code>/message</code>、<code>/health</code>、<code>OPTIONS</code></td>
+<td>见第六节表</td>
+</tr>
+<tr>
+<td>133–232</td>
+<td><code>HandleSSEConnection()</code></td>
+<td>全文最复杂函数</td>
+</tr>
+<tr>
+<td>146–152</td>
+<td>CORS + Cache-Control&#x2F;Connection + 两个状态位</td>
+<td><strong>147 行注释是坑的墓碑</strong></td>
+</tr>
+<tr>
+<td>154–156</td>
+<td><code>set_content_provider(&quot;text/event-stream&quot;, ...)</code></td>
+<td><code>httplib.h:5991-5999</code> 会 <code>set_header</code></td>
+</tr>
+<tr>
+<td>158–160</td>
+<td><code>static thread_local first_call</code> &#x2F; <code>last_ping</code> &#x2F; 15s</td>
+<td>问题 #3</td>
+</tr>
+<tr>
+<td>162–168</td>
+<td><code>terminate</code> lambda</td>
+<td>三件事：状态、唤醒、false</td>
+</tr>
+<tr>
+<td>171–181</td>
+<td>endpoint 事件 + <code>SessionBuilder</code></td>
+<td><code>SessionBuilder.h:13-24</code></td>
+</tr>
+<tr>
+<td>183–190</td>
+<td><code>: ping</code> 心跳</td>
+<td>15s</td>
+</tr>
+<tr>
+<td>192–200</td>
+<td><code>wait_for(100ms)</code> + <code>sse_active_</code> 检查</td>
+<td>节奏控制器</td>
+</tr>
+<tr>
+<td>202–207</td>
+<td><code>#ifdef CPPHTTPLIB_HAS_SINK_IS_WRITABLE</code>（死代码）</td>
+<td>宏未定义</td>
+</tr>
+<tr>
+<td>209–219</td>
+<td>出队 → <code>unlock</code> → <code>data: ...\n\n</code> → <code>sink.write</code></td>
+<td>临界区外做 IO</td>
+</tr>
+<tr>
+<td>223–229</td>
+<td>两级 catch → <code>terminate</code></td>
+<td>框架回调边界</td>
+</tr>
+<tr>
+<td>234–259</td>
+<td><code>HandlePostMessage()</code>：503 &#x2F; 400 &#x2F; 入队 &#x2F; 200</td>
+<td>不看 <code>sessionId</code></td>
+</tr>
+<tr>
+<td>261–264</td>
+<td><code>HandleOptionsRequest()</code>（<code>static</code>）</td>
+<td>预检</td>
+</tr>
+<tr>
+<td>266–272</td>
+<td><code>SetCORSHeaders()</code>（<code>static</code>）</td>
+<td>五个头</td>
+</tr>
+</tbody></table>
+<p>参考的 httplib 位置（<code>include/httplib.h</code>，0.20.0）：<code>521-523</code> Headers 是 multimap、<code>542-556</code> DataSink、<code>5991-5999</code> <code>set_content_provider</code> 设 Content-Type、<code>6663-6666</code> 缺 Content-Type 补 <code>text/plain</code>、<code>6687-6688</code> 逐条写 header、<code>4687-4704</code> provider 死循环、<code>6718-6720</code> <code>is_shutting_down</code>。</p>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>SSE 传输的全部内容，就是<strong>把一条单向长连接和两个队列对缝</strong>：上行 <code>POST /message</code> 入 <code>incoming_messages_</code> 喂给 <code>Read()</code>，下行 <code>Write()</code> 入 <code>outgoing_messages_</code> 由 <code>/sse</code> 的 provider 发走。<br>它踩过的两个真坑都在”多写一行”上：<strong>重复的 <code>Content-Type</code> 会把严格客户端直接打回 <code>SSEError</code><strong>，</strong><code>static thread_local</code> 的 <code>first_call</code> 会让复用线程的下一个客户端拿不到 endpoint 事件</strong>。<br>它现在的天花板也在两处假设上：<strong>全局只有一个客户端、全局只有一个队列</strong>——想多客户端，就得把三个原子换成一张会话表，并给每个会话配自己的 SSE provider。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/mcp-server/sse/">http://example.com/mcp-server/sse/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a><a class="post-meta__tags" href="/tags/MCP/">MCP</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/mcp-server/httpstream/" title="HttpStream 传输：单端点、三套通道"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">HttpStream 传输：单端点、三套通道</div></div><div class="info-2"><div class="info-item-1">HttpStreamTransport.cpp 417 行、头文件 79 行，剥掉 CORS 和一堆 if 之后它只解决一件事：把”一次请求一次响应”的 HTTP，伪装成 Server 眼里那个能阻塞 Read()、能随手 Write() 的字节流。  一个端点 /mcp，靠 Method 分流：POST 送消息、GET 收通知、DELETE 杀会话。 一份会话 Mcp-Session-Id，只在 initialize 时生成，之后每个请求都要带回来。 两套出口：response 走 pending_requests_ + promise，notification 走 sse_notifications_ + GET /mcp 的 SSE。 剩下的全是胶水：条件变量、30 秒超时、return true、CORS，以及两个踩过的历史坑。  1234567891011121314                       进程┌──────────────────────────────────────────────────────┐│  Server::Connect 主循环...</div></div></div></a><a class="pagination-related" href="/mcp-server/stdio/" title="Stdio 传输：最瘦的一层"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">Stdio 传输：最瘦的一层</div></div><div class="info-2"><div class="info-item-1">src/transport/StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t 就是它），也是唯一不碰 socket 的一个；② 它的”生命周期”是假的——Start/Stop/IsRunning 都不改写任何成员，因为管道的生死由操作系统和父进程决定；③ 它没有任何锁，所有并发安全都靠上层 Server 的 output_mutex_ 兜着，而这个兜法有个洞（第五节讲）。1234567891011121314151617181920          ┌──────────────────────────────────────────┐          │              main.cpp（装配线）           │          │  ...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/mcp-server/server/" title="Server 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">Server 技术文档</div></div><div class="info-2"><div class="info-item-1">Server 的职责可以压成一句话：把一行 JSON-RPC 字符串变成对某个插件函数的调用，再把结果变回字符串。 它自己不做业务，只做三件事： 123① 查表：这个 method 归谁回答          → functionMap（22 项）② 排队：插件要主动说的话先攒着         → notification_queue_ + WriterLoop③ 收发：和对面的传输层交换字符串       → transport_（ITransport）  全文按函数组织：先看成员地图和线程模型，然后把 Server.cpp 的 30 个函数逐个讲一遍——每个函数回答四个问题：谁调它、它读什么、它写什么、哪里会坏。  一、它在整个项目里的位置1234567891011121314151617181920                     main.cpp                        │  OverrideCallback × 6                        ▼┌─────────────────────────────────────...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugins-loader/" title="PluginsLoader 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginsLoader 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginsLoader 的职责可以压成一句话：把磁盘上的 .so 变成内存里活着的插件对象，并在文件变化时维持这份对应关系。 理解它要抓住三件事： 123① 三份账：m_plugins（活着的）、m_failedPlugins（失败的）、.staging 目录（副本）② 一条流水线：复制 → 打开 → 造对象 → 初始化 → 通知外部③ 一次扫描的三个阶段：读锁收集 → 锁外加载 → 写锁提交  前两件事决定”插件怎么活起来”，第三件事决定”热插拔为什么不会把请求线程搞崩”。  一、它在整个项目里的位置12345678910111213141516171819                  main.cpp                     │     ┌───────────────┼────────────────┐     │               │                │LoadPlugins     StartWatching    GetPluginsSnapshot     │               │             ...</div></div></div></a><a class="pagination-related" href="/mcp-server/plugin-api/" title="PluginAPI 技术文档"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">PluginAPI 技术文档</div></div><div class="info-2"><div class="info-item-1">PluginAPI.h 的职责可以压成一句话：它是宿主和插件之间唯一的契约——一张纯 C 的结构体表，外加两个导出函数。 理解它只要抓住三点： 123① 全是 C：extern &quot;C&quot; + 函数指针，没有类、没有异常、没有 STL② 一张表：PluginAPI 里 12 个函数指针 + 1 个回调对象③ 两个门：CreatePlugin / DestroyPlugin，宿主只从这两个符号进来  这份头文件既是”插件怎么自我介绍”，也是”宿主能问插件什么”。它不包含任何实现，也不引用项目的其他头文件——这一点很关键，见第二节。  一、它在整个项目里的位置123456789101112131415161718192021main.cpp   │ 六个 OverrideCallback   ▼Server ──► functionMap ──► 回调 ──► PluginsLoader::GetPluginsSnapshot()                                         │                            ...</div></div></div></a><a class="pagination-related" href="/mcp-server/stdio/" title="Stdio 传输：最瘦的一层"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">Stdio 传输：最瘦的一层</div></div><div class="info-2"><div class="info-item-1">src/transport/StdioTransport.h 只有 30 行，.cpp 只有 43 行，两个文件加起来比 Server::Connect 一个函数还短。它的职责可以压成一句话：把 stdin 上的一行字节读成一个 std::string，把 std::string 加个换行写回 stdout，别的一概不管。记住三件事就够用了：① 它是三种传输里的默认选项（不加 -s&#x2F;-t 就是它），也是唯一不碰 socket 的一个；② 它的”生命周期”是假的——Start/Stop/IsRunning 都不改写任何成员，因为管道的生死由操作系统和父进程决定；③ 它没有任何锁，所有并发安全都靠上层 Server 的 output_mutex_ 兜着，而这个兜法有个洞（第五节讲）。1234567891011121314151617181920          ┌──────────────────────────────────────────┐          │              main.cpp（装配线）           │          │  ...</div></div></div></a><a class="pagination-related" href="/mcp-server/httpstream/" title="HttpStream 传输：单端点、三套通道"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">HttpStream 传输：单端点、三套通道</div></div><div class="info-2"><div class="info-item-1">HttpStreamTransport.cpp 417 行、头文件 79 行，剥掉 CORS 和一堆 if 之后它只解决一件事：把”一次请求一次响应”的 HTTP，伪装成 Server 眼里那个能阻塞 Read()、能随手 Write() 的字节流。  一个端点 /mcp，靠 Method 分流：POST 送消息、GET 收通知、DELETE 杀会话。 一份会话 Mcp-Session-Id，只在 initialize 时生成，之后每个请求都要带回来。 两套出口：response 走 pending_requests_ + promise，notification 走 sse_notifications_ + GET /mcp 的 SSE。 剩下的全是胶水：条件变量、30 秒超时、return true、CORS，以及两个踩过的历史坑。  1234567891011121314                       进程┌──────────────────────────────────────────────────────┐│  Server::Connect 主循环...</div></div></div></a><a class="pagination-related" href="/mcp-server/main/" title="main 函数与整个项目串联"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">main 函数与整个项目串联</div></div><div class="info-2"><div class="info-item-1">src/main.cpp 一共 357 行，但去掉 include、两个全局对象和六个回调 lambda 之后，真正的”骨架”只有八段，源码里用一排 ==== 注释把它们切开了。理解 main 的最好方式：它不做协议、不解析 JSON-RPC、不拼响应，只负责把四个零件按正确顺序装到一起，然后把控制权交给 server-&gt;Connect()。123456789101112131415      ┌──────────────────────────────────────────┐      │              main.cpp（装配线）           │      │  选传输 → 建日志 → 装插件 → 挂回调 → 阻塞 │      └───┬──────────────┬──────────────┬────────┘          │              │              │┌─────────▼───┐  ┌───────▼──────┐  ┌────▼─────────┐│  Transport  │  │    Serv...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#src-transport-SseTransport-cpp-%E4%B8%80%E5%85%B1-274-%E8%A1%8C%EF%BC%88wc-l-%E6%8A%A5-273%EF%BC%8C%E6%9C%AB%E8%A1%8C%E6%B2%A1%E6%8D%A2%E8%A1%8C%EF%BC%89%EF%BC%8C%E8%81%8C%E8%B4%A3%E5%8F%AF%E4%BB%A5%E5%8E%8B%E6%88%90%E4%B8%80%E5%8F%A5%E8%AF%9D%EF%BC%9A%E5%AE%83%E6%8A%8A%E2%80%9D%E5%AE%A2%E6%88%B7%E7%AB%AF%E9%9A%8F%E6%97%B6%E8%83%BD-POST-%E8%BF%9B%E6%9D%A5%E2%80%9D%E5%92%8C%E2%80%9D%E6%9C%8D%E5%8A%A1%E7%AB%AF%E9%9A%8F%E6%97%B6%E8%83%BD%E6%8E%A8%E5%87%BA%E5%8E%BB%E2%80%9D%E8%BF%99%E4%B8%A4%E7%A7%8D%E6%96%B9%E5%90%91%E7%9B%B8%E5%8F%8D%E7%9A%84%E9%80%9A%E4%BF%A1%EF%BC%8C%E7%94%A8%E4%B8%80%E6%9D%A1-HTTP-%E9%95%BF%E8%BF%9E%E6%8E%A5%E5%8A%A0%E4%B8%A4%E4%B8%AA%E9%98%9F%E5%88%97%EF%BC%8C%E7%BC%9D%E5%90%88%E6%88%90-ITransport-%E7%9A%84-Read-Write-%E8%BF%99%E4%B8%80%E5%AF%B9%E5%90%8C%E6%AD%A5%E6%8E%A5%E5%8F%A3%E3%80%82%E5%85%88%E8%AE%B0%E4%BD%8F%E5%9B%9B%E4%BB%B6%E4%BA%8B%EF%BC%9A-%E4%B8%8A%E8%A1%8C%EF%BC%88Client-%E2%86%92-Server%EF%BC%89%E8%B5%B0-POST-message%EF%BC%8C%E8%BF%9B-incoming-messages-%EF%BC%8C%E8%A2%AB-Read-%E6%B6%88%E8%B4%B9%EF%BC%9B-%E4%B8%8B%E8%A1%8C%EF%BC%88Server-%E2%86%92-Client%EF%BC%89%E7%94%B1-Write-%E5%A1%9E%E8%BF%9B-outgoing-messages-%EF%BC%8C%E5%86%8D%E7%94%B1-GET-sse-%E6%B3%A8%E5%86%8C%E7%9A%84-content-provider-%E7%94%A8-sink-write-%E7%9C%9F%E5%8F%91%E5%87%BA%E5%8E%BB%EF%BC%9B-%E4%B8%A4%E6%9D%A1%E8%B7%AF%E5%90%84%E6%9C%89%E4%B8%80%E6%8A%8A-mutex-%E5%92%8C%E4%B8%80%E4%B8%AA-condition-variable%EF%BC%8C%E8%B0%81%E4%B9%9F%E4%B8%8D%E7%AD%89%E8%B0%81%EF%BC%9B-server-running-client-connected-sse-active-%E4%B8%89%E4%B8%AA%E5%8E%9F%E5%AD%90%E7%AE%A1%E4%B8%89%E4%BB%B6%E4%B8%8D%E5%90%8C%E7%9A%84%E4%BA%8B%E2%80%94%E2%80%94%E8%BF%9B%E7%A8%8B%E6%B4%BB%E7%9D%80%E3%80%81%E6%9C%89%E5%AE%A2%E6%88%B7%E7%AB%AF%E3%80%81%E8%BF%98%E5%9C%A8%E6%8E%A8%E6%B5%81%EF%BC%8C%E6%B7%B7%E7%94%A8%E5%AE%83%E4%BB%AC%E6%98%AF%E6%9C%80%E5%AE%B9%E6%98%93%E8%B8%A9%E7%9A%84%E5%9D%91%E3%80%82"><span class="toc-number">1.</span> <span class="toc-text">src&#x2F;transport&#x2F;SseTransport.cpp 一共 274 行（wc -l 报 273，末行没换行），职责可以压成一句话：它把”客户端随时能 POST 进来”和”服务端随时能推出去”这两种方向相反的通信，用一条 HTTP 长连接加两个队列，缝合成 ITransport 的 Read()&#x2F;Write() 这一对同步接口。先记住四件事：- 上行（Client → Server）走 POST &#x2F;message，进 incoming_messages_，被 Read() 消费；- 下行（Server → Client）由 Write() 塞进 outgoing_messages_，再由 GET &#x2F;sse 注册的 content provider 用 sink.write() 真发出去；- 两条路各有一把 mutex 和一个 condition_variable，谁也不等谁；- server_running_ &#x2F; client_connected_ &#x2F; sse_active_ 三个原子管三件不同的事——进程活着、有客户端、还在推流，混用它们是最容易踩的坑。</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E6%95%B4%E4%B8%AA%E9%A1%B9%E7%9B%AE%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">2.</span> <span class="toc-text">一、它在整个项目里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E7%B1%BB%E9%87%8C%E5%88%B0%E5%BA%95%E6%9C%89%E4%BB%80%E4%B9%88%EF%BC%9A%E4%B8%89%E4%B8%AA%E5%8E%9F%E5%AD%90%E3%80%81%E4%B8%A4%E4%B8%AA%E9%98%9F%E5%88%97%E3%80%81%E4%B8%A4%E6%8A%8A%E9%94%81"><span class="toc-number">3.</span> <span class="toc-text">二、类里到底有什么：三个原子、两个队列、两把锁</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%A4%E4%B8%AA%E9%98%9F%E5%88%97%E6%98%AF%E4%B8%80%E5%AF%B9%E2%80%9D%E5%8F%8D%E6%96%B9%E5%90%91%E7%9A%84%E7%94%9F%E4%BA%A7%E8%80%85-%E6%B6%88%E8%B4%B9%E8%80%85%E2%80%9D"><span class="toc-number">3.1.</span> <span class="toc-text">两个队列是一对”反方向的生产者&#x2F;消费者”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%89%E4%B8%AA%E5%8E%9F%E5%AD%90%E6%A0%87%E5%BF%97%EF%BC%8C%E8%AF%AD%E4%B9%89%E4%B8%8D%E8%A6%81%E6%B7%B7"><span class="toc-number">3.2.</span> <span class="toc-text">三个原子标志，语义不要混</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%9E%84%E9%80%A0%E3%80%81Start-%E3%80%81Stop"><span class="toc-number">4.</span> <span class="toc-text">三、构造、Start()、Stop()</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9E%84%E9%80%A0%E5%87%BD%E6%95%B0%E5%8F%AA%E5%81%9A%E4%B8%89%E4%BB%B6%E4%BA%8B%EF%BC%888%E2%80%9313%EF%BC%89"><span class="toc-number">4.1.</span> <span class="toc-text">构造函数只做三件事（8–13）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Start-%EF%BC%9A%E6%8B%BF-100-%E6%AF%AB%E7%A7%92%E8%B5%8C-listen-%E6%88%90%E5%8A%9F%EF%BC%8872%E2%80%9390%EF%BC%89"><span class="toc-number">4.2.</span> <span class="toc-text">Start()：拿 100 毫秒赌 listen 成功（72–90）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Stop-%EF%BC%9A%E6%94%B6%E5%B0%BE%E9%A1%BA%E5%BA%8F%EF%BC%8892%E2%80%93109%EF%BC%89"><span class="toc-number">4.3.</span> <span class="toc-text">Stop()：收尾顺序（92–109）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81Write-%EF%BC%9A%E5%AE%83%E5%8F%AA%E6%98%AF%E7%94%9F%E4%BA%A7%E8%80%85%EF%BC%8C%E4%B8%8D%E5%81%9A%E7%BD%91%E7%BB%9C%E5%86%99%E5%85%A5%EF%BC%8819%E2%80%9333%EF%BC%89"><span class="toc-number">5.</span> <span class="toc-text">四、Write()：它只是生产者，不做网络写入（19–33）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E5%9C%A8%E8%BF%99%E9%87%8C%E7%9B%B4%E6%8E%A5%E5%8F%91"><span class="toc-number">5.1.</span> <span class="toc-text">为什么不在这里直接发</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#client-connected-%E6%A3%80%E6%9F%A5%E7%9A%84%E4%BB%A3%E4%BB%B7"><span class="toc-number">5.2.</span> <span class="toc-text">client_connected_ 检查的代价</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81Read-%EF%BC%9A%E6%B6%88%E8%B4%B9%E8%80%85%EF%BC%8C%E4%BB%A5%E5%8F%8A%E7%AC%AC-46-%E8%A1%8C%E9%82%A3%E4%B8%AA%E5%86%99%E5%8F%8D%E7%9A%84%E5%88%A4%E6%96%AD%EF%BC%8835%E2%80%9357%EF%BC%89"><span class="toc-number">6.</span> <span class="toc-text">五、Read()：消费者，以及第 46 行那个写反的判断（35–57）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E5%BF%85%E9%A1%BB-unique-lock-%E8%80%8C%E4%B8%8D%E6%98%AF-lock-guard"><span class="toc-number">6.1.</span> <span class="toc-text">为什么必须 unique_lock 而不是 lock_guard</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B0%93%E8%AF%8D%E5%8F%AA%E6%9C%89%E4%B8%A4%E4%B8%AA%E7%90%86%E7%94%B1%E8%83%BD%E9%86%92"><span class="toc-number">6.2.</span> <span class="toc-text">谓词只有两个理由能醒</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AC%AC-46-%E8%A1%8C%EF%BC%9A%E6%84%8F%E5%9B%BE%E6%98%AF%E2%80%9D%E6%8E%92%E7%A9%BA%E2%80%9D%EF%BC%8C%E5%86%99%E5%87%BA%E6%9D%A5%E6%98%AF%E2%80%9D%E4%B8%A2%E5%BC%83%E2%80%9D"><span class="toc-number">6.3.</span> <span class="toc-text">第 46 行：意图是”排空”，写出来是”丢弃”</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81SetupRoutes-%EF%BC%9A%E5%9B%9B%E6%9D%A1%E7%AB%AF%E7%82%B9%EF%BC%8C%E5%90%84%E7%AE%A1%E4%B8%80%E4%BB%B6%E4%BA%8B%EF%BC%88115%E2%80%93131%EF%BC%89"><span class="toc-number">7.</span> <span class="toc-text">六、SetupRoutes()：四条端点，各管一件事（115–131）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81HandleSSEConnection-%EF%BC%9ASSE-%E7%9A%84%E5%85%A8%E9%83%A8%E6%88%8F%E9%83%BD%E5%9C%A8%E8%BF%99%E4%B8%AA-provider-%E9%87%8C%EF%BC%88133%E2%80%93232%EF%BC%89"><span class="toc-number">8.</span> <span class="toc-text">七、HandleSSEConnection()：SSE 的全部戏都在这个 provider 里（133–232）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#7-1-%E5%85%88%E6%8A%8A%E8%AF%B7%E6%B1%82%E6%8A%84%E8%BF%9B%E6%97%A5%E5%BF%97%EF%BC%88134%E2%80%93144%EF%BC%89"><span class="toc-number">8.1.</span> <span class="toc-text">7.1 先把请求抄进日志（134–144）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-2-%E8%AE%BE%E5%93%8D%E5%BA%94%E5%A4%B4-%E7%BF%BB%E7%8A%B6%E6%80%81%EF%BC%88146%E2%80%93152%EF%BC%89"><span class="toc-number">8.2.</span> <span class="toc-text">7.2 设响应头 + 翻状态（146–152）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-3-%E4%BA%A4%E5%87%BA%E7%94%9F%E6%88%90-body-%E7%9A%84%E8%83%BD%E5%8A%9B%EF%BC%88154%E2%80%93156%EF%BC%89"><span class="toc-number">8.3.</span> <span class="toc-text">7.3 交出生成 body 的能力（154–156）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-4-first-call-last-ping-%E4%B8%BA%E4%BB%80%E4%B9%88%E6%98%AF-static-thread-local%EF%BC%88157%E2%80%93160%EF%BC%89"><span class="toc-number">8.4.</span> <span class="toc-text">7.4 first_call &#x2F; last_ping 为什么是 static thread_local（157–160）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-5-terminate%EF%BC%9A%E6%89%80%E6%9C%89%E5%A4%B1%E8%B4%A5%E8%B7%AF%E5%BE%84%E5%85%B1%E7%94%A8%E7%9A%84%E6%94%B6%E5%B0%BE%EF%BC%88162%E2%80%93168%EF%BC%89"><span class="toc-number">8.5.</span> <span class="toc-text">7.5 terminate：所有失败路径共用的收尾（162–168）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-6-%E7%AC%AC%E4%B8%80%E4%B8%AA%E4%BA%8B%E4%BB%B6%E5%BF%85%E9%A1%BB%E6%98%AF-endpoint%EF%BC%88171%E2%80%93181%EF%BC%89"><span class="toc-number">8.6.</span> <span class="toc-text">7.6 第一个事件必须是 endpoint（171–181）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-7-%E5%BF%83%E8%B7%B3%EF%BC%9A-ping%EF%BC%88183%E2%80%93190%EF%BC%89"><span class="toc-number">8.7.</span> <span class="toc-text">7.7 心跳：: ping（183–190）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-8-%E7%AD%89%E6%B6%88%E6%81%AF%E3%80%81%E8%A7%A3%E9%94%81%E3%80%81%E5%86%8D%E5%8F%91%EF%BC%88192%E2%80%93221%EF%BC%89"><span class="toc-number">8.8.</span> <span class="toc-text">7.8 等消息、解锁、再发（192–221）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-9-%E5%BC%82%E5%B8%B8%E4%B8%A4%E6%9D%A1%EF%BC%8C%E5%85%9C%E5%BA%95%E4%B8%80%E6%9D%A1%EF%BC%88223%E2%80%93229%EF%BC%89"><span class="toc-number">8.9.</span> <span class="toc-text">7.9 异常两条，兜底一条（223–229）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E9%82%A3%E8%A1%8C%E8%A2%AB%E6%B3%A8%E9%87%8A%E6%8E%89%E7%9A%84-Content-Type%EF%BC%9A%E4%B8%80%E4%B8%AA%E7%9C%9F%E5%AE%9E%E8%B8%A9%E8%BF%87%E7%9A%84%E5%9D%91"><span class="toc-number">9.</span> <span class="toc-text">八、那行被注释掉的 Content-Type：一个真实踩过的坑</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E6%98%AF%E6%80%8E%E4%B9%88%E5%BD%A2%E6%88%90%E7%9A%84"><span class="toc-number">9.1.</span> <span class="toc-text">坑是怎么形成的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%BC%9A%E7%BF%BB%E8%84%B8"><span class="toc-number">9.2.</span> <span class="toc-text">为什么客户端会翻脸</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%AD%A3%E7%A1%AE%E5%81%9A%E6%B3%95"><span class="toc-number">9.3.</span> <span class="toc-text">正确做法</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81HandlePostMessage-%EF%BC%9A%E4%B8%8A%E8%A1%8C%E5%85%A5%E5%8F%A3%EF%BC%88234%E2%80%93259%EF%BC%89"><span class="toc-number">10.</span> <span class="toc-text">九、HandlePostMessage()：上行入口（234–259）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81CORS%EF%BC%9A%E4%BA%94%E4%B8%AA%E5%A4%B4%EF%BC%8C%E4%B8%80%E4%B8%AA%E9%83%BD%E6%B2%A1%E5%B0%91%EF%BC%88266%E2%80%93272%EF%BC%89"><span class="toc-number">11.</span> <span class="toc-text">十、CORS：五个头，一个都没少（266–272）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">12.</span> <span class="toc-text">十一、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%80%EF%BC%9A%E5%AE%A2%E6%88%B7%E7%AB%AF%E8%BF%9E%E4%B8%8A-sse%EF%BC%8C%E6%8B%BF%E5%88%B0-endpoint"><span class="toc-number">12.1.</span> <span class="toc-text">链路一：客户端连上 &#x2F;sse，拿到 endpoint</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%BA%8C%EF%BC%9APOST-message-%E2%86%92-Server-%E5%A4%84%E7%90%86-%E2%86%92-%E7%BB%93%E6%9E%9C%E4%BB%8E-SSE-%E6%B5%81%E5%9B%9E%E5%8E%BB"><span class="toc-number">12.2.</span> <span class="toc-text">链路二：POST &#x2F;message → Server 处理 → 结果从 SSE 流回去</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E4%B8%89%EF%BC%9A%E6%9C%8D%E5%8A%A1%E7%AB%AF%E4%B8%BB%E5%8A%A8%E6%8E%A8%E9%80%9A%E7%9F%A5%EF%BC%88%E6%8F%92%E4%BB%B6%E5%8F%91%E8%B5%B7%EF%BC%89"><span class="toc-number">12.3.</span> <span class="toc-text">链路三：服务端主动推通知（插件发起）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%BA%8C%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98%EF%BC%9A%E6%8C%89%E4%B8%A5%E9%87%8D%E7%A8%8B%E5%BA%A6%E6%8E%92"><span class="toc-number">13.</span> <span class="toc-text">十二、已知问题：按严重程度排</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%B4%A2%E5%BC%95"><span class="toc-number">14.</span> <span class="toc-text">索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">15.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

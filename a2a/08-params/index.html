@@ -1,0 +1,702 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>A2A：请求参数 | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="MessageSendParams 只干一件事：把一个 AgentMessage 和几个发送选项打包成 params 对象。它不知道网络、不套信封、不裁剪历史——它是一张填好的表单，不是一个会办事的窗口。 ① 三层嵌套，每层只加自己的字段 —— Part 不知道 messageId，AgentMessage 不知道 historyLength，MessageSendParams 不知道 metho">
+<meta property="og:type" content="article">
+<meta property="og:title" content="A2A：请求参数">
+<meta property="og:url" content="http://example.com/a2a/08-params/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="MessageSendParams 只干一件事：把一个 AgentMessage 和几个发送选项打包成 params 对象。它不知道网络、不套信封、不裁剪历史——它是一张填好的表单，不是一个会办事的窗口。 ① 三层嵌套，每层只加自己的字段 —— Part 不知道 messageId，AgentMessage 不知道 historyLength，MessageSendParams 不知道 metho">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-09T01:51:00.000Z">
+<meta property="article:modified_time" content="2026-11-09T04:02:24.957Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="C++">
+<meta property="article:tag" content="A2A">
+<meta property="article:tag" content="源码分析">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "A2A：请求参数",
+  "url": "http://example.com/a2a/08-params/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-09T01:51:00.000Z",
+  "dateModified": "2026-11-09T04:02:24.957Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/a2a/08-params/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'A2A：请求参数',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">A2A：请求参数</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">A2A：请求参数</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-09T01:51:00.000Z" title="Created 2026-11-09 09:51:00">2026-11-09</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-09T04:02:24.957Z" title="Updated 2026-11-09 12:02:24">2026-11-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/A2A/">A2A</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><p><code>MessageSendParams</code> 只干一件事：<strong>把一个 <code>AgentMessage</code> 和几个发送选项打包成 <code>params</code> 对象</strong>。它不知道网络、不套信封、不裁剪历史——它是<strong>一张填好的表单</strong>，不是一个会办事的窗口。</p>
+<p>① <strong>三层嵌套，每层只加自己的字段</strong> —— <code>Part</code> 不知道 <code>messageId</code>，<code>AgentMessage</code> 不知道 <code>historyLength</code>，<code>MessageSendParams</code> 不知道 <code>method</code>。</p>
+<p>② <strong><code>to_json</code> 手写拼串，<code>from_json</code> 手写扫描</strong> —— 这个模块完全没用 nlohmann，全靠 <code>find</code> + <code>substr</code> + <code>stoi</code>。所谓”对称”，只是<strong>字段层面</strong>对称，容错层面一点不对称。</p>
+<p>③ <strong>同名 ID 分两层，没人替你合并</strong> —— <code>params.taskId</code> 与 <code>params.message.taskId</code> 是两个独立字段，<code>TaskManager</code> 只看后者。</p>
+<hr>
+<h2 id="一、它在链路里的位置"><a href="#一、它在链路里的位置" class="headerlink" title="一、它在链路里的位置"></a>一、它在链路里的位置</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line">调用方</span><br><span class="line">  │  AgentMessage::create().with_text(&quot;1+1&quot;)</span><br><span class="line">  ▼</span><br><span class="line">┌──────────────────────────────────────┐</span><br><span class="line">│ AgentMessage                         │  &#123;&quot;messageId&quot;:&quot;...&quot;,&quot;role&quot;:&quot;user&quot;,</span><br><span class="line">│   parts_[]  ← unique_ptr&lt;Part&gt;       │   &quot;contextId&quot;:&quot;...&quot;,&quot;parts&quot;:[...]&#125;</span><br><span class="line">└──────────────┬───────────────────────┘</span><br><span class="line">               │ 按值复制（deep clone）</span><br><span class="line">┌──────────────▼───────────────────────┐</span><br><span class="line">│ MessageSendParams                    │  &#123;&quot;message&quot;:&#123;...&#125;,</span><br><span class="line">│   message_                           │   &quot;historyLength&quot;:5,</span><br><span class="line">│   history_length_  optional&lt;int&gt;     │   &quot;contextId&quot;:&quot;...&quot;,</span><br><span class="line">│   context_id_      optional&lt;string&gt;  │   &quot;taskId&quot;:&quot;...&quot;&#125;</span><br><span class="line">│   task_id_         optional&lt;string&gt;  │</span><br><span class="line">└──────────────┬───────────────────────┘</span><br><span class="line">               │ to_json() → std::string（一段文本）</span><br><span class="line">┌──────────────▼───────────────────────┐</span><br><span class="line">│ JsonRpcRequest                       │  &#123;&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:&quot;req-1-...&quot;,</span><br><span class="line">│   params_json_  ← 注意是 string      │   &quot;method&quot;:&quot;message/send&quot;,</span><br><span class="line">└──────────────────────────────────────┘   &quot;params&quot;:&#123;...&#125;&#125;</span><br></pre></td></tr></table></figure>
+
+<p>关键在箭头上的字：<strong>层与层之间传的是 <code>std::string</code>，不是 <code>nlohmann::json</code> 对象</strong>。<code>to_json()</code> 交出去的是已经拼好的文本，<code>JsonRpcRequest</code> 拿到后还要 <code>json::parse()</code> 一次才敢塞进信封——这是后面”失败矩阵”的主要祸根。</p>
+<hr>
+<h2 id="二、字段表：四个成员，三种命运"><a href="#二、字段表：四个成员，三种命运" class="headerlink" title="二、字段表：四个成员，三种命运"></a>二、字段表：四个成员，三种命运</h2><p><code>message_send_params.hpp:70-74</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span>:</span><br><span class="line">    AgentMessage message_;</span><br><span class="line">    std::optional&lt;<span class="type">int</span>&gt; history_length_;</span><br><span class="line">    std::optional&lt;std::string&gt; context_id_;</span><br><span class="line">    std::optional&lt;std::string&gt; task_id_;</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>C++ 成员</th>
+<th>JSON 键名</th>
+<th>类型</th>
+<th>必填</th>
+<th>谁真正消费</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>message_</code></td>
+<td><code>message</code></td>
+<td>object</td>
+<td>是</td>
+<td><code>TaskManager::send_message</code>、业务回调</td>
+</tr>
+<tr>
+<td><code>history_length_</code></td>
+<td><code>historyLength</code></td>
+<td>number</td>
+<td>否</td>
+<td><strong>全库无人读</strong></td>
+</tr>
+<tr>
+<td><code>context_id_</code></td>
+<td><code>contextId</code></td>
+<td>string</td>
+<td>否</td>
+<td>无消费者，仅序列化</td>
+</tr>
+<tr>
+<td><code>task_id_</code></td>
+<td><code>taskId</code></td>
+<td>string</td>
+<td>否</td>
+<td><strong>全库无人读</strong></td>
+</tr>
+</tbody></table>
+<p>这张表最容易被读成”四个字段都能用”。真实情况是：<strong>只有 <code>message</code> 走到业务层，其余三个只是被忠实搬运</strong>。搬运没错，错的是有人以为搬过去就生效了。</p>
+<h3 id="message-里的-taskId-才是那个管用的"><a href="#message-里的-taskId-才是那个管用的" class="headerlink" title="message 里的 taskId 才是那个管用的"></a><code>message</code> 里的 <code>taskId</code> 才是那个管用的</h3><p><code>AgentMessage</code> 自己也有 <code>task_id_</code>（<code>agent_message.hpp:159</code>），<code>TaskManager::send_message</code> 判的是它：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// task_manager.cpp:167</span></span><br><span class="line"><span class="keyword">if</span> (params.<span class="built_in">message</span>().<span class="built_in">task_id</span>().<span class="built_in">has_value</span>()) &#123;</span><br><span class="line">    <span class="type">const</span> std::string&amp; task_id = *params.<span class="built_in">message</span>().<span class="built_in">task_id</span>();</span><br><span class="line">    <span class="keyword">auto</span> task_opt = impl_-&gt;task_store_-&gt;<span class="built_in">get_task</span>(task_id);</span><br><span class="line">    ...</span><br></pre></td></tr></table></figure>
+
+<p>所以：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">params.task_id()           = &quot;task-1&quot;   ← 只在 JSON 顶层，没人看</span><br><span class="line">params.message().task_id() = &quot;task-1&quot;   ← 走 TaskManager 的续传分支</span><br></pre></td></tr></table></figure>
+
+<p><strong>两个都填</strong>，才既在协议上表达清楚、又在本地实现里生效。只填顶层：服务端可能认，本库的 <code>TaskManager</code> 一定不认。</p>
+<hr>
+<h2 id="三、构造、optional-与链式-API"><a href="#三、构造、optional-与链式-API" class="headerlink" title="三、构造、optional 与链式 API"></a>三、构造、<code>optional</code> 与链式 API</h2><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// message_send_params.hpp:13-16</span></span><br><span class="line"><span class="built_in">MessageSendParams</span>() = <span class="keyword">default</span>;</span><br><span class="line"><span class="function"><span class="keyword">explicit</span> <span class="title">MessageSendParams</span><span class="params">(<span class="type">const</span> AgentMessage&amp; message)</span> : message_(message) &#123;</span>&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>explicit</code> 挡住 <code>MessageSendParams p = msg;</code> 这种隐式转换——参数类被误当消息用的 bug 就没了。构造<strong>按值复制</strong>一份 <code>message_</code>，而 <code>parts_</code> 是 <code>std::vector&lt;std::unique_ptr&lt;Part&gt;&gt;</code>，<code>unique_ptr</code> 不能拷贝，所以 <code>AgentMessage</code> 手写了拷贝构造&#x2F;赋值（<code>agent_message.hpp:21-48</code>），对每个 <code>Part</code> 调 <code>clone()</code> 深拷贝：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">params 持有副本</span><br><span class="line">   ├─ 原 msg 出了作用域 → params 里那份完好</span><br><span class="line">   └─ 原 msg 被修改     → params 里那份不动</span><br></pre></td></tr></table></figure>
+
+<p><strong>不这么写会怎样？</strong> 用默认拷贝构造会直接编译失败（<code>unique_ptr</code> 不可拷）；改成 <code>vector&lt;shared_ptr&gt;</code> 能编译，但两份消息<strong>共享同一批 Part</strong>——一处 <code>set_text()</code>，另一处跟着变。对”参数快照”这种语义，共享是最坏的选择。</p>
+<h3 id="optional-的三态，比默认-0-多一倍信息"><a href="#optional-的三态，比默认-0-多一倍信息" class="headerlink" title="optional 的三态，比默认 0 多一倍信息"></a><code>optional</code> 的三态，比默认 0 多一倍信息</h3><table>
+<thead>
+<tr>
+<th>状态</th>
+<th><code>has_value()</code></th>
+<th><code>to_json</code> 输出</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>未设置</td>
+<td>false</td>
+<td><strong>不输出该键</strong></td>
+<td>没提要求，服务端用自己默认值</td>
+</tr>
+<tr>
+<td><code>= 0</code></td>
+<td>true</td>
+<td><code>&quot;historyLength&quot;:0</code></td>
+<td>显式要求 0 条</td>
+</tr>
+<tr>
+<td><code>= -5</code></td>
+<td>true</td>
+<td><code>&quot;historyLength&quot;:-5</code></td>
+<td>显式要求”负五条”，照发不误</td>
+</tr>
+</tbody></table>
+<p><strong>没有一处校验范围。</strong> <code>set_history_length(-5)</code> 不报错，<code>to_json</code> 不拦，<code>from_json</code> 更不管——参数类把”合法性”完全甩给消费方，而消费方（本库）根本不存在。</p>
+<h3 id="链式-API-只是-setter-换个返回值"><a href="#链式-API-只是-setter-换个返回值" class="headerlink" title="链式 API 只是 setter 换个返回值"></a>链式 API 只是 setter 换个返回值</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">MessageSendParams&amp; <span class="title">with_history_length</span><span class="params">(<span class="type">int</span> length)</span> </span>&#123; history_length_ = length; <span class="keyword">return</span> *<span class="keyword">this</span>; &#125;</span><br></pre></td></tr></table></figure>
+
+<p>和 <code>set_history_length</code> 是同一行赋值的两个包装，不多做任何保证。<code>create()</code> 也一样，只让 <code>MessageSendParams::create().with_task_id(...)</code> 读起来顺——<strong>没有</strong>给 <code>message_</code> 填默认 <code>messageId</code>（<code>AgentMessage::create()</code> 才有，塞的是 <code>&quot;msg-&quot; + time(nullptr)</code>）。</p>
+<hr>
+<h2 id="四、to-json：手写拼串"><a href="#四、to-json：手写拼串" class="headerlink" title="四、to_json：手写拼串"></a>四、<code>to_json</code>：手写拼串</h2><p><code>message_send_params.cpp:7-29</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="function">std::string <span class="title">MessageSendParams::to_json</span><span class="params">()</span> <span class="type">const</span> </span>&#123;</span><br><span class="line">    std::ostringstream oss;</span><br><span class="line">    oss &lt;&lt; <span class="string">&quot;&#123;&quot;</span>;</span><br><span class="line">    oss &lt;&lt; <span class="string">&quot;\&quot;message\&quot;:&quot;</span> &lt;&lt; message_.<span class="built_in">to_json</span>();          <span class="comment">// 必填</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (history_length_.<span class="built_in">has_value</span>()) oss &lt;&lt; <span class="string">&quot;,\&quot;historyLength\&quot;:&quot;</span> &lt;&lt; *history_length_;</span><br><span class="line">    <span class="keyword">if</span> (context_id_.<span class="built_in">has_value</span>())     oss &lt;&lt; <span class="string">&quot;,\&quot;contextId\&quot;:\&quot;&quot;</span> &lt;&lt; *context_id_ &lt;&lt; <span class="string">&quot;\&quot;&quot;</span>;</span><br><span class="line">    <span class="keyword">if</span> (task_id_.<span class="built_in">has_value</span>())        oss &lt;&lt; <span class="string">&quot;,\&quot;taskId\&quot;:\&quot;&quot;</span> &lt;&lt; *task_id_ &lt;&lt; <span class="string">&quot;\&quot;&quot;</span>;</span><br><span class="line"></span><br><span class="line">    oss &lt;&lt; <span class="string">&quot;&#125;&quot;</span>;</span><br><span class="line">    <span class="keyword">return</span> oss.<span class="built_in">str</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>① <code>&quot;message&quot;:</code> 后面没有空格。</strong> 拼出来是紧凑格式，这不是审美选择，是<strong>下游 <code>from_json</code> 的硬依赖</strong>：<code>find(&quot;\&quot;message\&quot;:&quot;)</code> 找的就是这个精确串。哪天有人手改成 <code>&quot;message&quot;: &#123;</code>，服务端解析立刻失败。四个搜索串（<code>message</code>&#x2F;<code>historyLength</code>&#x2F;<code>contextId</code>&#x2F;<code>taskId</code>）全被这条紧凑格式钉死。</p>
+<p><strong>② 子对象文本直接内联，不加引号。</strong> <code>message_.to_json()</code> 返回 <code>&#123;...&#125;</code>，直接拼在冒号后，结果是<strong>合法嵌套对象</strong>。若写成 <code>&quot;\&quot;&quot; &lt;&lt; message_.to_json() &lt;&lt; &quot;\&quot;&quot;</code>：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span><span class="attr">&quot;message&quot;</span><span class="punctuation">:</span><span class="string">&quot;&#123;\&quot;messageId\&quot;:\&quot;...\&quot;&#125;&quot;</span><span class="punctuation">&#125;</span>     <span class="comment">// 引号一加，object 变 string</span></span><br></pre></td></tr></table></figure>
+
+<p>服务端 <code>AgentMessage::from_json</code> 拿到这种文本，<code>find(&quot;\&quot;messageId\&quot;:&quot;)</code> 会因转义反斜杠而错位，解析出半个字段。<strong>这是”文本当数据”的典型翻车点。</strong></p>
+<p><strong>③ <code>historyLength</code> 输出裸数字，另两个输出带引号字符串，且全都无转义。</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">context_id_ = ctx-&quot;demo</span><br><span class="line">→ &#123;&quot;contextId&quot;:&quot;ctx-&quot;demo&quot;&#125;     ← 非法 JSON，但 to_json() 成功返回</span><br></pre></td></tr></table></figure>
+
+<p>错误要等到 <code>JsonRpcRequest::to_json()</code> 里 <code>json::parse()</code> 才爆。所以 <code>to_json()</code> 返回 <code>std::string</code> 这签名本身就在骗人：<strong>它不保证产物合法</strong>。</p>
+<p><strong>④ 字段顺序固定</strong>（<code>message → historyLength → contextId → taskId</code>）。JSON 本无序，但这段文本有序，意味着日志里可以按位置推断层级，也意味着谁想用正则改这段文本就会踩到顺序假设。</p>
+<hr>
+<h2 id="五、from-json：手写扫描"><a href="#五、from-json：手写扫描" class="headerlink" title="五、from_json：手写扫描"></a>五、<code>from_json</code>：手写扫描</h2><p>整个函数没用 nlohmann，四个字段各一套临时拼凑的扫描。</p>
+<h3 id="①-message：冒号后花括号配平"><a href="#①-message：冒号后花括号配平" class="headerlink" title="① message：冒号后花括号配平"></a>① <code>message</code>：冒号后花括号配平</h3><p><code>message_send_params.cpp:35-54</code>：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">size_t</span> msg_pos = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;message\&quot;:&quot;</span>);</span><br><span class="line"><span class="keyword">if</span> (msg_pos != std::string::npos) &#123;</span><br><span class="line">    <span class="type">size_t</span> start = msg_pos + <span class="number">10</span>;          <span class="comment">// 跳过 &quot;\&quot;message\&quot;:&quot;</span></span><br><span class="line">    <span class="type">size_t</span> brace_count = <span class="number">0</span>, end = start;</span><br><span class="line">    <span class="keyword">for</span> (<span class="type">size_t</span> i = start; i &lt; json.<span class="built_in">length</span>(); ++i) &#123;</span><br><span class="line">        <span class="keyword">if</span> (json[i] == <span class="string">&#x27;&#123;&#x27;</span>) brace_count++;</span><br><span class="line">        <span class="keyword">else</span> <span class="keyword">if</span> (json[i] == <span class="string">&#x27;&#125;&#x27;</span>) &#123;</span><br><span class="line">            brace_count--;</span><br><span class="line">            <span class="keyword">if</span> (brace_count == <span class="number">0</span>) &#123; end = i + <span class="number">1</span>; <span class="keyword">break</span>; &#125;</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">    params.message_ = AgentMessage::<span class="built_in">from_json</span>(json.<span class="built_in">substr</span>(start, end - start));</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>从 <code>&#123;</code> 开始数括号，回零即子对象结束。<strong>能处理嵌套对象</strong>（比”找下一个 <code>&#125;</code>“强），但有三个隐含前提：</p>
+<table>
+<thead>
+<tr>
+<th>前提</th>
+<th>破了会怎样</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>左花括号紧跟冒号</td>
+<td><code>&quot;message&quot;: &#123;</code> 时首字符是空格，<code>brace_count</code> 不从 1 起算，<code>end</code> 停在错处</td>
+</tr>
+<tr>
+<td>花括号只出现在结构位置</td>
+<td>文本含 <code>&#123;</code>&#x2F;<code>&#125;</code>（如 <code>&quot;text&quot;:&quot;算&#123;a+b&#125;&quot;</code>）→ 计数被污染，子串截错</td>
+</tr>
+<tr>
+<td>顶层第一个 <code>&quot;message&quot;:</code> 就是目标</td>
+<td>外层另有同名键（<code>metadata.message</code>）→ 抓错对象</td>
+</tr>
+</tbody></table>
+<h3 id="②-historyLength：stoi，不设防"><a href="#②-historyLength：stoi，不设防" class="headerlink" title="② historyLength：stoi，不设防"></a>② <code>historyLength</code>：<code>stoi</code>，不设防</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">size_t</span> start = hist_pos + <span class="number">16</span>;</span><br><span class="line"><span class="type">size_t</span> end = json.<span class="built_in">find_first_of</span>(<span class="string">&quot;,&#125;&quot;</span>, start);</span><br><span class="line">params.history_length_ = std::<span class="built_in">stoi</span>(json.<span class="built_in">substr</span>(start, end - start));</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>输入</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&quot;historyLength&quot;:5</code> &#x2F; <code>: 5</code></td>
+<td>5（<code>stoi</code> 跳过前导空白）</td>
+</tr>
+<tr>
+<td><code>&quot;historyLength&quot;:&quot;5&quot;</code> &#x2F; <code>:null</code> &#x2F; <code>:[1]</code></td>
+<td>抛 <code>std::invalid_argument</code></td>
+</tr>
+<tr>
+<td><code>&quot;historyLength&quot;:999999999999</code></td>
+<td>抛 <code>std::out_of_range</code></td>
+</tr>
+<tr>
+<td>JSON 被截断（<code>end == npos</code>）</td>
+<td><code>substr</code> 抛 <code>std::out_of_range</code></td>
+</tr>
+</tbody></table>
+<p><strong>抛的是标准异常，不是 <code>A2AException</code>。</strong> 只 <code>catch (const A2AException&amp;)</code> 的调用方会漏网，异常直接冒到进程顶层。</p>
+<h3 id="③-contextId-taskId：两次引号夹取"><a href="#③-contextId-taskId：两次引号夹取" class="headerlink" title="③ contextId &#x2F; taskId：两次引号夹取"></a>③ <code>contextId</code> &#x2F; <code>taskId</code>：两次引号夹取</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">size_t</span> start = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;&quot;</span>, ctx_pos + <span class="number">12</span>) + <span class="number">1</span>;</span><br><span class="line"><span class="type">size_t</span> end = json.<span class="built_in">find</span>(<span class="string">&quot;\&quot;&quot;</span>, start);</span><br><span class="line">params.context_id_ = json.<span class="built_in">substr</span>(start, end - start);</span><br></pre></td></tr></table></figure>
+
+<p>三个坑：</p>
+<p>① <strong><code>find</code> 返回 <code>npos</code> 时 <code>+1</code> 变成 0</strong>。键存在但值缺失&#x2F;被截断，<code>start = 0</code>，于是从文本开头夹引号——<strong>不崩，但静默拿到一段垃圾</strong>。错误变成错误数据，比崩溃更难查。</p>
+<p>② <strong>不支持转义</strong>。值里含 <code>\&quot;</code> 时夹取提前结束，<code>contextId</code> 变半截。</p>
+<p>③ <strong>不支持 Unicode 转义</strong>。<code>\u4e2d</code> 原样留着，不解码。</p>
+<p>顺带一句：<code>AgentMessage::from_json</code>（<code>agent_message.cpp:35-100</code>）用的是同一套手写扫描。<strong>整个模型层是一致的手写解析器</strong>，风格统一，边界也一样脆。</p>
+<h3 id="④-对称性逐字段对账"><a href="#④-对称性逐字段对账" class="headerlink" title="④ 对称性逐字段对账"></a>④ 对称性逐字段对账</h3><table>
+<thead>
+<tr>
+<th>字段</th>
+<th><code>to_json</code> 输出</th>
+<th><code>from_json</code> 能否还原</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>message</code></td>
+<td>内联对象文本</td>
+<td>能（花括号配平）</td>
+<td>值内含 <code>&#123;</code> <code>&#125;</code> 会错</td>
+</tr>
+<tr>
+<td><code>historyLength</code></td>
+<td>裸数字</td>
+<td>能（<code>stoi</code>）</td>
+<td>非数字抛标准异常</td>
+</tr>
+<tr>
+<td><code>contextId</code></td>
+<td>带引号字符串</td>
+<td>能（引号夹取）</td>
+<td>含 <code>\&quot;</code> 或缺失会错位</td>
+</tr>
+<tr>
+<td><code>taskId</code></td>
+<td>带引号字符串</td>
+<td>能（引号夹取）</td>
+<td>同上</td>
+</tr>
+</tbody></table>
+<p><strong>结论：写得对的 JSON 能往返；写得花一点的会静默变形。</strong> 不是”对称性缺失”，是”对称性只覆盖一种输入格式”。</p>
+<hr>
+<h2 id="六、三个兄弟：谁在用，谁只是躺在头文件里"><a href="#六、三个兄弟：谁在用，谁只是躺在头文件里" class="headerlink" title="六、三个兄弟：谁在用，谁只是躺在头文件里"></a>六、三个兄弟：谁在用，谁只是躺在头文件里</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">MessageSendParams   →  message/send、message/stream     （4 字段）</span><br><span class="line">TaskIdParams        →  tasks/get、tasks/cancel、tasks/resubscribe</span><br><span class="line">TaskQueryParams     →  （无人使用）</span><br></pre></td></tr></table></figure>
+
+<h3 id="TaskIdParams：最小可用"><a href="#TaskIdParams：最小可用" class="headerlink" title="TaskIdParams：最小可用"></a><code>TaskIdParams</code>：最小可用</h3><figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// message_send_params.cpp:132-136</span></span><br><span class="line"><span class="function">std::string <span class="title">TaskIdParams::to_json</span><span class="params">()</span> <span class="type">const</span> </span>&#123;</span><br><span class="line">    std::ostringstream oss;</span><br><span class="line">    oss &lt;&lt; <span class="string">&quot;&#123;\&quot;id\&quot;:\&quot;&quot;</span> &lt;&lt; id &lt;&lt; <span class="string">&quot;\&quot;&#125;&quot;</span>;</span><br><span class="line">    <span class="keyword">return</span> oss.<span class="built_in">str</span>();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>它真的被用了——<code>get_task</code> &#x2F; <code>cancel_task</code> &#x2F; <code>subscribe_to_task</code> 都构造它（<code>a2a_client.cpp:126</code>、<code>143</code>、<code>161</code>）。注意一次调用里有两个 <code>id</code>，别搞混：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">JSON-RPC 信封:  &#123;&quot;id&quot;:&quot;req-3-1730000000&quot;, ...&#125;   ← 请求编号，配对响应用</span><br><span class="line">params:         &#123;&quot;id&quot;:&quot;task-1&quot;&#125;                  ← 被操作的任务</span><br></pre></td></tr></table></figure>
+
+<h3 id="TaskQueryParams：定义了，没人用"><a href="#TaskQueryParams：定义了，没人用" class="headerlink" title="TaskQueryParams：定义了，没人用"></a><code>TaskQueryParams</code>：定义了，没人用</h3><p><code>to_json</code> 会输出 <code>metadata</code>（<code>:94-103</code> 遍历 <code>map</code> 拼键值对），但 <code>from_json</code>（<code>:109-129</code>）<strong>只还原 <code>id</code> 与 <code>historyLength</code>，<code>metadata</code> 直接丢</strong>，往返不闭合。</p>
+<p>更要紧的是：<strong>全仓库没有任何一处实例化 <code>TaskQueryParams</code><strong>。<code>get_task</code> 明明可以支持 <code>historyLength</code>，但只收一个 <code>task_id</code>，内部构造 <code>TaskIdParams</code>。所以协议里 <code>tasks/get</code> 的历史长度选项，在客户端侧</strong>根本发不出去</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>类型</th>
+<th>JSON 形态</th>
+<th>谁产出</th>
+<th>谁消费</th>
+<th>往返闭合</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>MessageSendParams</code></td>
+<td><code>&#123;message,historyLength?,contextId?,taskId?&#125;</code></td>
+<td>调用方</td>
+<td><code>TaskManager::send_message</code></td>
+<td>是（但 <code>from_json</code> 无调用方）</td>
+</tr>
+<tr>
+<td><code>TaskQueryParams</code></td>
+<td><code>&#123;id,historyLength?,metadata?&#125;</code></td>
+<td><strong>无人</strong></td>
+<td><strong>无人</strong></td>
+<td>否（<code>metadata</code> 丢）</td>
+</tr>
+<tr>
+<td><code>TaskIdParams</code></td>
+<td><code>&#123;id&#125;</code></td>
+<td>客户端三个方法</td>
+<td>对端 handler</td>
+<td>是</td>
+</tr>
+</tbody></table>
+<p>最后一列要强调：**<code>MessageSendParams::from_json</code> 全仓库零调用<strong>（grep 只有它自己的定义）。服务端那条解析路径在库里是</strong>摆设<strong>——示例应用都自己拿 nlohmann 手读 <code>params</code>。这也解释了为什么手写扫描的边界问题从没人踩到：</strong>它们所在的函数没人跑**。</p>
+<hr>
+<h2 id="七、historyLength-的语义：三级衰减"><a href="#七、historyLength-的语义：三级衰减" class="headerlink" title="七、historyLength 的语义：三级衰减"></a>七、<code>historyLength</code> 的语义：三级衰减</h2><p>协议原意：<strong>服务端返回任务时，<code>history</code> 数组最多给几条</strong>。是”读多少历史”的旋钮，不是”写多少”。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">① 协议：服务端返回任务时截断 history</span><br><span class="line">        ▼</span><br><span class="line">② 参数类：optional&lt;int&gt;，编码/解码都正常      ← 这层完好</span><br><span class="line">        ▼</span><br><span class="line">③ TaskManager：只认 message().task_id()，</span><br><span class="line">                从不调 history_length()        ← 语义在这里断</span><br><span class="line">        ▼</span><br><span class="line">④ 示例：写死 5 或 10，纯装饰                   ← 彻底变成常量</span><br></pre></td></tr></table></figure>
+
+<p><strong>证据</strong>：<code>grep &quot;history_length()&quot;</code> 在整个 <code>a2a/</code> 只命中一处——getter 的定义本身（<code>message_send_params.hpp:20</code>）。没有任何 <code>if (params.history_length())</code> 分支。示例侧更直白：<code>client_main.cpp:49</code> 硬编码 <code>&#123;&quot;historyLength&quot;, 10&#125;</code>，<code>orchestrator_main.cpp:435</code> 硬编码 5，而且两处都是手写 nlohmann，连 <code>MessageSendParams</code> 都没经过。</p>
+<table>
+<thead>
+<tr>
+<th>说法</th>
+<th>对不对</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>“参数类能正确编解码 historyLength”</td>
+<td>对</td>
+</tr>
+<tr>
+<td>“库实现了按 historyLength 裁剪历史”</td>
+<td><strong>错</strong></td>
+</tr>
+<tr>
+<td>“示例里 historyLength 生效了”</td>
+<td><strong>错</strong>，常量装饰</td>
+</tr>
+<tr>
+<td>“historyLength 默认值是 5”</td>
+<td><strong>错</strong>，没默认值，未设就不输出该键</td>
+</tr>
+</tbody></table>
+<p>再补一个真实缺陷：适配器只在 <code>&gt; 0</code> 时设置（<code>request_adapter.cpp:37</code>）：</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (rpc_request.<span class="built_in">history_length</span>() &gt; <span class="number">0</span>) &#123;</span><br><span class="line">    params.<span class="built_in">set_history_length</span>(rpc_request.<span class="built_in">history_length</span>());</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>显式 <code>0</code> 被静默丢弃——<code>optional</code> 好不容易区分出的三态，在这里被压回两态。</p>
+<hr>
+<h2 id="八、三条真实链路"><a href="#八、三条真实链路" class="headerlink" title="八、三条真实链路"></a>八、三条真实链路</h2><h3 id="链路-A：构造并发送"><a href="#链路-A：构造并发送" class="headerlink" title="链路 A：构造并发送"></a>链路 A：构造并发送</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">调用方</span><br><span class="line">  └─ AgentMessage::create()                 → messageId = &quot;msg-&lt;秒&gt;&quot;</span><br><span class="line">       .with_message_id(&quot;msg-demo-1&quot;)       → 覆盖</span><br><span class="line">       .with_context_id(&quot;ctx-demo&quot;)         → 只写 message 内部</span><br><span class="line">       .with_text(&quot;1+1&quot;)                    → parts_ = [TextPart]</span><br><span class="line">  └─ MessageSendParams params(msg)          → 深拷贝一份（clone）</span><br><span class="line">  └─ params.set_history_length(5)           → optional 有值</span><br><span class="line">  └─ A2AClient::send_message(params)</span><br><span class="line">       └─ params.to_json()</span><br><span class="line">            &#123;&quot;message&quot;:&#123;&quot;messageId&quot;:&quot;msg-demo-1&quot;,&quot;role&quot;:&quot;user&quot;,</span><br><span class="line">                        &quot;contextId&quot;:&quot;ctx-demo&quot;,&quot;parts&quot;:[&#123;&quot;kind&quot;:&quot;text&quot;,&quot;text&quot;:&quot;1+1&quot;&#125;]&#125;,</span><br><span class="line">             &quot;historyLength&quot;:5&#125;</span><br><span class="line">       └─ JsonRpcRequest(uuid,&quot;message/send&quot;,params_json).to_json()   ← 二次 parse</span><br><span class="line">       └─ HttpClient::post(base_url_, ...)</span><br></pre></td></tr></table></figure>
+
+<p>两个细节：<code>with_text</code> 是<strong>追加</strong>（<code>parts_.push_back</code>），连调两次就有两个 part；<code>with_context_id</code> 只写 <code>message_.context_id_</code>，**顶层的 <code>context_id_</code> 还得单独 <code>set_context_id</code>**。</p>
+<h3 id="链路-B：带-taskId-的续传"><a href="#链路-B：带-taskId-的续传" class="headerlink" title="链路 B：带 taskId 的续传"></a>链路 B：带 <code>taskId</code> 的续传</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">msg.with_task_id(&quot;task-1-...&quot;)         ← 必须写在 message 上</span><br><span class="line">params.with_task_id(&quot;task-1-...&quot;)      ← 可选，为了协议语义</span><br><span class="line">                ▼</span><br><span class="line">TaskManager::send_message(params)</span><br><span class="line">    ├─ params.message().task_id() 有值</span><br><span class="line">    ├─ task_store_-&gt;get_task(...)        不存在 → TaskNotFound</span><br><span class="line">    ├─ add_history_message(task_id, msg) ← 历史先写，再进业务</span><br><span class="line">    └─ on_message_received_(params)      业务看到的历史含当前这条</span><br></pre></td></tr></table></figure>
+
+<p>几乎必踩的坑：**<code>A2AAdapter</code> 从头到尾没设过任何 <code>task_id</code><strong>（<code>request_adapter.cpp:18-42</code> 只设 <code>context_id</code>、<code>message</code>、<code>history_length</code>）。所以走适配器上来的请求</strong>永远进不了续传分支**，每轮都是新消息。</p>
+<h3 id="链路-C：错误路径"><a href="#链路-C：错误路径" class="headerlink" title="链路 C：错误路径"></a>链路 C：错误路径</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">① context_id_ 含引号 → to_json 成功返回坏 JSON        （不报错）</span><br><span class="line">② JsonRpcRequest::to_json 里 json::parse 抛            （早失败，网络未发）</span><br><span class="line">③ 服务端 from_json：</span><br><span class="line">     &quot;historyLength&quot;:&quot;x&quot;  → std::invalid_argument</span><br><span class="line">     &quot;historyLength&quot;:999… → std::out_of_range</span><br><span class="line">     contextId 被截断     → 静默垃圾值</span><br><span class="line">④ message 缺 &quot;messageId&quot;: → 跳过 → message_id_ 为空串，不抛异常</span><br></pre></td></tr></table></figure>
+
+<p>第 ④ 行是这套手写解析器的通病：<strong>缺字段就跳过，绝不报错</strong>。”解析成功”不等于”数据完整”，调用方要自己检查 <code>message_id()</code> 是否为空。</p>
+<hr>
+<h2 id="九、失败矩阵"><a href="#九、失败矩阵" class="headerlink" title="九、失败矩阵"></a>九、失败矩阵</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>触发点</th>
+<th>谁抛</th>
+<th>异常类型</th>
+<th>网络是否已发</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><code>context_id</code> 含 <code>&quot;</code></td>
+<td><code>JsonRpcRequest::to_json</code> 的 <code>json::parse</code></td>
+<td><code>json::parse_error</code></td>
+<td>否</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>messageId</code> 含反斜杠&#x2F;控制字符</td>
+<td>同上</td>
+<td><code>json::parse_error</code></td>
+<td>否</td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>historyLength</code> 为 <code>&quot;5&quot;</code></td>
+<td><code>from_json</code> 的 <code>stoi</code></td>
+<td><code>std::invalid_argument</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td>④</td>
+<td><code>historyLength</code> 溢出 int</td>
+<td>同上</td>
+<td><code>std::out_of_range</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td>JSON 被截断（<code>end == npos</code>）</td>
+<td><code>substr</code></td>
+<td><code>std::out_of_range</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><code>contextId</code> 键在、值缺</td>
+<td>无</td>
+<td><strong>不抛</strong>，<code>start=0</code> 夹出垃圾</td>
+<td>是</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td><code>message</code> 键不存在</td>
+<td>无</td>
+<td><strong>不抛</strong>，<code>message_</code> 为默认值</td>
+<td>是</td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><code>parts</code> 数组为空</td>
+<td>无</td>
+<td><strong>不抛</strong>，<code>get_text()</code> 返回 <code>&quot;&quot;</code></td>
+<td>是</td>
+</tr>
+</tbody></table>
+<p>规律：<strong>编码侧的错往外抛（要过 nlohmann），解码侧的错一半静默</strong>。③④⑤ 还都不是 <code>A2AException</code>，只 catch A2A 异常的代码会漏。</p>
+<hr>
+<h2 id="十、已知问题"><a href="#十、已知问题" class="headerlink" title="十、已知问题"></a>十、已知问题</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>位置</th>
+<th>问题</th>
+<th>影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>①</td>
+<td><code>message_send_params.cpp:20,24</code></td>
+<td>字符串字段不转义，直接拼进引号</td>
+<td>含 <code>&quot;</code>&#x2F;<code>\</code> 即产出非法 JSON</td>
+</tr>
+<tr>
+<td>②</td>
+<td><code>message_send_params.cpp:35</code></td>
+<td><code>find(&quot;\&quot;message\&quot;:&quot;)</code> 依赖紧凑格式</td>
+<td>加一个空格即解析失败</td>
+</tr>
+<tr>
+<td>③</td>
+<td><code>message_send_params.cpp:42-49</code></td>
+<td>花括号计数不理解字符串上下文</td>
+<td>文本含 <code>&#123;</code>&#x2F;<code>&#125;</code> 时截错子串</td>
+</tr>
+<tr>
+<td>④</td>
+<td><code>message_send_params.cpp:61,125</code></td>
+<td><code>stoi</code> 抛标准异常，未包成 <code>A2AException</code></td>
+<td>只 catch A2A 的调用方漏网</td>
+</tr>
+<tr>
+<td>⑤</td>
+<td><code>message_send_params.cpp:67,75</code></td>
+<td><code>find(...)+1</code>，<code>npos</code> 时变 0</td>
+<td>静默夹出垃圾而非报错</td>
+</tr>
+<tr>
+<td>⑥</td>
+<td><code>message_send_params.cpp:31</code></td>
+<td><code>from_json</code> 全仓库零调用</td>
+<td>服务端解析路径是摆设</td>
+</tr>
+<tr>
+<td>⑦</td>
+<td><code>message_send_params.cpp:109-129</code></td>
+<td><code>TaskQueryParams::from_json</code> 不还原 <code>metadata</code></td>
+<td>往返不闭合</td>
+</tr>
+<tr>
+<td>⑧</td>
+<td><code>message_send_params.hpp:80</code></td>
+<td><code>TaskQueryParams</code> 无实例化点</td>
+<td><code>tasks/get</code> 的 <code>historyLength</code> 发不出去</td>
+</tr>
+<tr>
+<td>⑨</td>
+<td><code>message_send_params.hpp:26</code></td>
+<td><code>set_history_length</code> 不校验负数</td>
+<td>负数照发，服务端行为未定</td>
+</tr>
+<tr>
+<td>⑩</td>
+<td><code>message_send_params.hpp:72-74</code></td>
+<td>顶层 <code>context_id_</code>&#x2F;<code>task_id_</code> 无消费者</td>
+<td>填了不生效</td>
+</tr>
+<tr>
+<td>⑪</td>
+<td><code>request_adapter.cpp:37</code></td>
+<td><code>&gt; 0</code> 才设置</td>
+<td>显式 0 被压成”未设置”</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="十一、索引"><a href="#十一、索引" class="headerlink" title="十一、索引"></a>十一、索引</h2><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>message_send_params.hpp:11</code></td>
+<td><code>class MessageSendParams</code> 声明</td>
+</tr>
+<tr>
+<td><code>message_send_params.hpp:13</code> &#x2F; <code>:15</code></td>
+<td>默认构造 &#x2F; <code>explicit MessageSendParams(const AgentMessage&amp;)</code></td>
+</tr>
+<tr>
+<td><code>message_send_params.hpp:19-22</code> &#x2F; <code>:25-28</code></td>
+<td>四个 getter &#x2F; 四个 setter</td>
+</tr>
+<tr>
+<td><code>message_send_params.hpp:43</code></td>
+<td><code>create()</code></td>
+</tr>
+<tr>
+<td><code>message_send_params.hpp:50-68</code></td>
+<td><code>with_message</code> &#x2F; <code>with_history_length</code> &#x2F; <code>with_context_id</code> &#x2F; <code>with_task_id</code></td>
+</tr>
+<tr>
+<td><code>message_send_params.hpp:70-74</code></td>
+<td>四个成员（<code>message_</code> + 三个 <code>optional</code>）</td>
+</tr>
+<tr>
+<td><code>message_send_params.hpp:80-87</code> &#x2F; <code>:92-97</code></td>
+<td><code>struct TaskQueryParams</code> &#x2F; <code>struct TaskIdParams</code></td>
+</tr>
+<tr>
+<td><code>message_send_params.cpp:7-29</code></td>
+<td><code>MessageSendParams::to_json</code></td>
+</tr>
+<tr>
+<td><code>message_send_params.cpp:31-81</code></td>
+<td><code>MessageSendParams::from_json</code></td>
+</tr>
+<tr>
+<td><code>message_send_params.cpp:35-54</code></td>
+<td><code>message</code> 花括号配平提取</td>
+</tr>
+<tr>
+<td><code>message_send_params.cpp:57-62</code> &#x2F; <code>:65-70</code> &#x2F; <code>:73-78</code></td>
+<td><code>historyLength</code> 的 <code>stoi</code> &#x2F; <code>contextId</code> 夹取 &#x2F; <code>taskId</code> 夹取</td>
+</tr>
+<tr>
+<td><code>message_send_params.cpp:84-107</code> &#x2F; <code>:109-129</code></td>
+<td><code>TaskQueryParams::to_json</code>（含 <code>metadata</code>）&#x2F; <code>from_json</code>（丢 <code>metadata</code>）</td>
+</tr>
+<tr>
+<td><code>message_send_params.cpp:132-150</code></td>
+<td><code>TaskIdParams::to_json</code> &#x2F; <code>from_json</code></td>
+</tr>
+<tr>
+<td><code>agent_message.hpp:21-48</code></td>
+<td>拷贝构造&#x2F;赋值：<code>parts_</code> 逐个 <code>clone()</code></td>
+</tr>
+<tr>
+<td><code>agent_message.hpp:100-107</code> &#x2F; <code>:159</code></td>
+<td><code>get_text()</code>：取第一个 TextPart &#x2F; <code>task_id_</code></td>
+</tr>
+<tr>
+<td><code>agent_message.cpp:6-33</code> &#x2F; <code>:35-100</code></td>
+<td><code>AgentMessage::to_json</code> &#x2F; <code>from_json</code>（同款手写扫描）</td>
+</tr>
+<tr>
+<td><code>task_manager.cpp:167</code></td>
+<td><code>send_message</code>：只看 <code>message().task_id()</code></td>
+</tr>
+<tr>
+<td><code>request_adapter.cpp:18-42</code></td>
+<td><code>convertToA2A</code>：只设三个字段，无 <code>taskId</code></td>
+</tr>
+<tr>
+<td><code>a2a_client.cpp:126,143,161</code></td>
+<td>三处构造 <code>TaskIdParams</code></td>
+</tr>
+<tr>
+<td><code>examples/ai_orchestrator/client_main.cpp:49</code></td>
+<td>硬编码 <code>historyLength:10</code></td>
+</tr>
+<tr>
+<td><code>examples/ai_orchestrator/orchestrator_main.cpp:435</code></td>
+<td>硬编码 <code>historyLength:5</code></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>一句话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">MessageSendParams = 一份四个字段的表单</span><br><span class="line">                  + 一个手写拼串的 to_json</span><br><span class="line">                  + 一个手写扫描的 from_json</span><br><span class="line">                  + 零个消费者</span><br></pre></td></tr></table></figure>
+
+<p>读这个模块最容易犯的错，是**把”能序列化”当成”能生效”**：<code>message</code> 一路生效（业务层唯一输入）；<code>taskId</code> 只在 <code>message</code> 里面生效，顶层那个是装饰；<code>contextId</code> 只在协议文本里出现，本库没人读；<code>historyLength</code> 编解码完整，语义完全空转，示例里还是硬编码常量。</p>
+<p>还有一条藏在签名里的坑：**<code>to_json()</code> 返回 <code>std::string</code> 不代表产物是合法 JSON**。它只是把成员往 <code>oss</code> 里怼，转义、校验、异常处理一概没有。真正的”合法性关口”在上一层 <code>JsonRpcRequest::to_json()</code> 的 <code>json::parse()</code>——所以一个坏 <code>contextId</code> 报出来的错会指向信封层，很容易把人带到错误的排查方向。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/a2a/08-params/">http://example.com/a2a/08-params/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/C/">C++</a><a class="post-meta__tags" href="/tags/A2A/">A2A</a><a class="post-meta__tags" href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90/">源码分析</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/a2a/09-client-card/" title="A2A：A2AClient 与名片发现"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info"><div class="info-1"><div class="info-item-1">Previous</div><div class="info-item-2">A2A：A2AClient 与名片发现</div></div><div class="info-2"><div class="info-item-1">A2AClient 是个没有校验、没有重试、没有状态的薄壳：序列化参数 → 套 JSON-RPC 信封 → 阻塞 POST → 把结果硬塞回模型。A2ACardResolver 更薄：一次 GET，一次 from_json。 ① 五条路径分两类 —— send_message&#x2F;get_task&#x2F;cancel_task 走公共内核 send_rpc_request（有 HTTP 状态与 RPC error 检查）；send_message_streaming&#x2F;subscribe_to_task 直接调 post_stream，两条检查全部绕过。 ② 返回类型靠字符串搜索判 —— result_json.find(&quot;\&quot;status\&quot;:&quot;)。注释写”check kind or status”，代码只用了 status。 ③ 没有任何一处把响应 id 与请求 id 对起来 —— 串了线的响应会被当成自己的结果。  一、两条互不相通的通路1234567891011121314              已知地址（配置...</div></div></div></a><a class="pagination-related" href="/a2a/07-task-artifact/" title="A2A：任务状态与产物"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">A2A：任务状态与产物</div></div><div class="info-2"><div class="info-item-1">AgentTask + AgentTaskStatus + Artifact 只干一件事：用一个结构体记住”这次任务到哪了、产出了什么”。 它们不调度、不跑线程、不落库： 123① 记状态：当前阶段 + 该阶段的时间    → AgentTaskStatus（6 个枚举值）② 装产物：任务吐出来的东西           → Artifact（7 个字段，没有 parts）③ 归总：状态 + 产物 + 历史打包       → AgentTask  读懂它的前提是先接受一句话：这里的”状态”只是一个字段，不是一套规则。  一、它在一次任务里的位置123456789101112用户 Message ─────────────┐                          ▼          ┌───────────────────────────────┐          │  AgentTask:  id / context_id  │          ├───────────────────────────────┤          │  status ─────...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/a2a/04-part/" title="A2A：消息内容 Part"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：消息内容 Part</div></div><div class="info-2"><div class="info-item-1">Part 的职责可以压成一句话：给消息里”一块内容”提供统一的多态入口，并把这块内容编成一段 JSON 文本。 123① 你是谁       → kind()      返回 PartKind::Text / File / Data② 怎么写出去   → to_json()   返回这一段 JSON（自带 &#123;&#125;，不带外层逗号）③ 怎么复制自己 → clone()     返回一份同类型的新对象  再配一个静态工厂 Part::from_json() 干反方向。读懂 Part 等于读懂两件事：三种内容的编码差异，和工厂的识别能力边界。  一、它在整个项目里的位置12345678910111213141516171819            AgentMessage                 │ vector&lt;unique_ptr&lt;Part&gt;&gt;                 ▼       ┌─────────────────────┐       │        Part         │  kind() / to_json...</div></div></div></a><a class="pagination-related" href="/a2a/07-task-artifact/" title="A2A：任务状态与产物"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：任务状态与产物</div></div><div class="info-2"><div class="info-item-1">AgentTask + AgentTaskStatus + Artifact 只干一件事：用一个结构体记住”这次任务到哪了、产出了什么”。 它们不调度、不跑线程、不落库： 123① 记状态：当前阶段 + 该阶段的时间    → AgentTaskStatus（6 个枚举值）② 装产物：任务吐出来的东西           → Artifact（7 个字段，没有 parts）③ 归总：状态 + 产物 + 历史打包       → AgentTask  读懂它的前提是先接受一句话：这里的”状态”只是一个字段，不是一套规则。  一、它在一次任务里的位置123456789101112用户 Message ─────────────┐                          ▼          ┌───────────────────────────────┐          │  AgentTask:  id / context_id  │          ├───────────────────────────────┤          │  status ─────...</div></div></div></a><a class="pagination-related" href="/a2a/" title="A2A 技术文档导读"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A 技术文档导读</div></div><div class="info-2"><div class="info-item-1">这套文档的组织方式可以压成一句话：沿着”一个请求在项目里的运行路径”读，而不是按目录罗列文件。 理由很实际——A2A 的代码分成两层，只看目录看不出谁调用谁： 12a2a/                     库：模型 + JSON-RPC + HTTP 客户端 + TaskManager + TaskStore-agent-communication/    示例：HTTP 服务器 + 注册中心 + Redis + Qwen + 编排逻辑  两者不在一个 CMake 目标里，也不共享依赖（库只要 CURL，示例还要 gRPC&#x2F;hiredis）。所以文档也按这两条线分，而不是混在一起讲。  一、先分清两条主线   主线 源码位置 提供什么 文档    协议库 a2a/ 数据模型、JSON-RPC 信封、HTTP 客户端、任务管理、存储接口 01–11   示例应用 -agent-communication/examples/、orchestrator/、registry/ HTTP 服务器、注册中心、Redis、Qwen、编排 12–15   构建 各处 CMake...</div></div></div></a><a class="pagination-related" href="/a2a/10-task-store/" title="A2A：任务存储"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：任务存储</div></div><div class="info-2"><div class="info-item-1">ITaskStore 这一层只回答两个问题：**”没有这个任务”用什么形式交回调用者，以及锁到底圈住了哪几行**。剩下全是容器操作。  ① 接口有 8 个纯虚函数，返回类型分三档：optional（可能没有）、void（静默）、bool（成功&#x2F;失败）。混用不是笔误，是历史堆积——后果后面逐个说。 ② MemoryTaskStore 的”实现”就是 std::map&lt;std::string, AgentTask&gt; 加一个 mutable std::mutex。没有数据库、没有文件、没有淘汰。 ③ 每个方法自己加锁解锁。单方法原子，跨方法不原子。这条差别是理解 TaskManager::cancel_task 为什么有竞态的唯一钥匙。   一、ITaskStore：抽屉的八个把手1234567891011121314151617// include/a2a/server/task_store.hpp:13class ITaskStore &#123;public:    virtual ~ITaskStore() = default;    virtual st...</div></div></div></a><a class="pagination-related" href="/a2a/00-overview/" title="A2A：一次请求贯穿各模块"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：一次请求贯穿各模块</div></div><div class="info-2"><div class="info-item-1">A2A 的一次 message/send，要穿过 6 站。每一站只做一件事，且只能看到自己手里的东西： 123456① 构造   Part → Message → Params           （模型层，不知道网络）② 封装   Params → JSON-RPC 信封            （协议层，不知道地址）③ 传输   HttpClient → libcurl → HTTP       （传输层，不懂业务）④ 解析   服务端 handler → Params           （业务粘合层）⑤ 调度   TaskManager → 业务回调 → 存储     （任务层）⑥ 回程   逐层解包，还原成 Task / Message   （客户端的反向过程）  理解这篇文章的关键，是不要把它们画成一条”自动异步”的箭头。这里全是同步阻塞调用：CURL 的 perform 不返回，调用栈就停在那里；业务回调返回之前，HTTP 连接线程一直被占着。  一、全链路图1234567891011121314151617181920212223242526272829303132...</div></div></div></a><a class="pagination-related" href="/a2a/12-http-server/" title="A2A：HTTP 服务示例"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-09</div><div class="info-item-2">A2A：HTTP 服务示例</div></div><div class="info-2"><div class="info-item-1">a2a/include/a2a/examples/http_server.hpp 一共 209 行，一句话说完：它是一个”只认请求行里的 path 和 \r\n\r\n 之后的全部字节”的 POSIX socket 收发器，不是 HTTP 服务器框架——A2A 的 JSON-RPC 请求靠它从 TCP 里捞出来，handler 返回的字符串靠它塞回同一根连接。 先记住三件事： ① 它用 sys/socket.h 手写（socket&#x2F;bind&#x2F;listen&#x2F;accept&#x2F;read&#x2F;write&#x2F;close），不依赖 httplib，连 Content-Length 都不解析；② 它是示例层（a2a/include/a2a/examples/），TaskManager 不知道它存在，A2AClient 也不认识它；③ 它所有的”简陋”都是可复现的坑：一次 read 收不完 body、状态行永远写 200 OK、SSE 没有心跳、stop() 停不掉服务。  一、它在项目里的位置：库只给了”协议”，没给”服务器”a2a 库提供模...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">78</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">10</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%AE%83%E5%9C%A8%E9%93%BE%E8%B7%AF%E9%87%8C%E7%9A%84%E4%BD%8D%E7%BD%AE"><span class="toc-number">1.</span> <span class="toc-text">一、它在链路里的位置</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E5%AD%97%E6%AE%B5%E8%A1%A8%EF%BC%9A%E5%9B%9B%E4%B8%AA%E6%88%90%E5%91%98%EF%BC%8C%E4%B8%89%E7%A7%8D%E5%91%BD%E8%BF%90"><span class="toc-number">2.</span> <span class="toc-text">二、字段表：四个成员，三种命运</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#message-%E9%87%8C%E7%9A%84-taskId-%E6%89%8D%E6%98%AF%E9%82%A3%E4%B8%AA%E7%AE%A1%E7%94%A8%E7%9A%84"><span class="toc-number">2.1.</span> <span class="toc-text">message 里的 taskId 才是那个管用的</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%9E%84%E9%80%A0%E3%80%81optional-%E4%B8%8E%E9%93%BE%E5%BC%8F-API"><span class="toc-number">3.</span> <span class="toc-text">三、构造、optional 与链式 API</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#optional-%E7%9A%84%E4%B8%89%E6%80%81%EF%BC%8C%E6%AF%94%E9%BB%98%E8%AE%A4-0-%E5%A4%9A%E4%B8%80%E5%80%8D%E4%BF%A1%E6%81%AF"><span class="toc-number">3.1.</span> <span class="toc-text">optional 的三态，比默认 0 多一倍信息</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E5%BC%8F-API-%E5%8F%AA%E6%98%AF-setter-%E6%8D%A2%E4%B8%AA%E8%BF%94%E5%9B%9E%E5%80%BC"><span class="toc-number">3.2.</span> <span class="toc-text">链式 API 只是 setter 换个返回值</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81to-json%EF%BC%9A%E6%89%8B%E5%86%99%E6%8B%BC%E4%B8%B2"><span class="toc-number">4.</span> <span class="toc-text">四、to_json：手写拼串</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81from-json%EF%BC%9A%E6%89%8B%E5%86%99%E6%89%AB%E6%8F%8F"><span class="toc-number">5.</span> <span class="toc-text">五、from_json：手写扫描</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E2%91%A0-message%EF%BC%9A%E5%86%92%E5%8F%B7%E5%90%8E%E8%8A%B1%E6%8B%AC%E5%8F%B7%E9%85%8D%E5%B9%B3"><span class="toc-number">5.1.</span> <span class="toc-text">① message：冒号后花括号配平</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E2%91%A1-historyLength%EF%BC%9Astoi%EF%BC%8C%E4%B8%8D%E8%AE%BE%E9%98%B2"><span class="toc-number">5.2.</span> <span class="toc-text">② historyLength：stoi，不设防</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E2%91%A2-contextId-taskId%EF%BC%9A%E4%B8%A4%E6%AC%A1%E5%BC%95%E5%8F%B7%E5%A4%B9%E5%8F%96"><span class="toc-number">5.3.</span> <span class="toc-text">③ contextId &#x2F; taskId：两次引号夹取</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E2%91%A3-%E5%AF%B9%E7%A7%B0%E6%80%A7%E9%80%90%E5%AD%97%E6%AE%B5%E5%AF%B9%E8%B4%A6"><span class="toc-number">5.4.</span> <span class="toc-text">④ 对称性逐字段对账</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E4%B8%89%E4%B8%AA%E5%85%84%E5%BC%9F%EF%BC%9A%E8%B0%81%E5%9C%A8%E7%94%A8%EF%BC%8C%E8%B0%81%E5%8F%AA%E6%98%AF%E8%BA%BA%E5%9C%A8%E5%A4%B4%E6%96%87%E4%BB%B6%E9%87%8C"><span class="toc-number">6.</span> <span class="toc-text">六、三个兄弟：谁在用，谁只是躺在头文件里</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#TaskIdParams%EF%BC%9A%E6%9C%80%E5%B0%8F%E5%8F%AF%E7%94%A8"><span class="toc-number">6.1.</span> <span class="toc-text">TaskIdParams：最小可用</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#TaskQueryParams%EF%BC%9A%E5%AE%9A%E4%B9%89%E4%BA%86%EF%BC%8C%E6%B2%A1%E4%BA%BA%E7%94%A8"><span class="toc-number">6.2.</span> <span class="toc-text">TaskQueryParams：定义了，没人用</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81historyLength-%E7%9A%84%E8%AF%AD%E4%B9%89%EF%BC%9A%E4%B8%89%E7%BA%A7%E8%A1%B0%E5%87%8F"><span class="toc-number">7.</span> <span class="toc-text">七、historyLength 的语义：三级衰减</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E4%B8%89%E6%9D%A1%E7%9C%9F%E5%AE%9E%E9%93%BE%E8%B7%AF"><span class="toc-number">8.</span> <span class="toc-text">八、三条真实链路</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-A%EF%BC%9A%E6%9E%84%E9%80%A0%E5%B9%B6%E5%8F%91%E9%80%81"><span class="toc-number">8.1.</span> <span class="toc-text">链路 A：构造并发送</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-B%EF%BC%9A%E5%B8%A6-taskId-%E7%9A%84%E7%BB%AD%E4%BC%A0"><span class="toc-number">8.2.</span> <span class="toc-text">链路 B：带 taskId 的续传</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF-C%EF%BC%9A%E9%94%99%E8%AF%AF%E8%B7%AF%E5%BE%84"><span class="toc-number">8.3.</span> <span class="toc-text">链路 C：错误路径</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E5%A4%B1%E8%B4%A5%E7%9F%A9%E9%98%B5"><span class="toc-number">9.</span> <span class="toc-text">九、失败矩阵</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E5%B7%B2%E7%9F%A5%E9%97%AE%E9%A2%98"><span class="toc-number">10.</span> <span class="toc-text">十、已知问题</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E7%B4%A2%E5%BC%95"><span class="toc-number">11.</span> <span class="toc-text">十一、索引</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">12.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/16-cmake/" title="A2A：CMake 构建">A2A：CMake 构建</a><time datetime="2026-11-09T02:15:00.000Z" title="Created 2026-11-09 10:15:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/15-qwen/" title="A2A：Qwen 模型调用">A2A：Qwen 模型调用</a><time datetime="2026-11-09T02:12:00.000Z" title="Created 2026-11-09 10:12:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/14-redis/" title="A2A：Redis 任务存储">A2A：Redis 任务存储</a><time datetime="2026-11-09T02:09:00.000Z" title="Created 2026-11-09 10:09:00">2026-11-09</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/13-registry/" title="A2A：注册中心与发现">A2A：注册中心与发现</a><time datetime="2026-11-09T02:06:00.000Z" title="Created 2026-11-09 10:06:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
