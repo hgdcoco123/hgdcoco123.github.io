@@ -1,0 +1,765 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>5.文件权限位与umask | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="Linux 文件权限位与 umask文件权限是 Linux 最基础、也最容易被”背结论”糊弄过去的知识点。这篇文章从零讲透三件事：  权限位：rwx、ls -l 的 10 个字符、八进制表示； 特殊权限位：setuid、setgid、sticky； 掩码 umask：新文件的权限是怎么算出来的。   一、权限解决什么问题Linux 是多用户系统，每个文件都要回答三个问题：  谁能访问？（属主 &amp;#">
+<meta property="og:type" content="article">
+<meta property="og:title" content="5.文件权限位与umask">
+<meta property="og:url" content="http://example.com/2026/11/30/5-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8Eumask/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="Linux 文件权限位与 umask文件权限是 Linux 最基础、也最容易被”背结论”糊弄过去的知识点。这篇文章从零讲透三件事：  权限位：rwx、ls -l 的 10 个字符、八进制表示； 特殊权限位：setuid、setgid、sticky； 掩码 umask：新文件的权限是怎么算出来的。   一、权限解决什么问题Linux 是多用户系统，每个文件都要回答三个问题：  谁能访问？（属主 &amp;#">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-11-30T07:11:00.000Z">
+<meta property="article:modified_time" content="2026-11-30T07:11:52.327Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="Linux文件系统">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "5.文件权限位与umask",
+  "url": "http://example.com/2026/11/30/5-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8Eumask/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-11-30T07:11:00.000Z",
+  "dateModified": "2026-11-30T07:11:52.327Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/2026/11/30/5-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8Eumask/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '5.文件权限位与umask',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">82</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">11</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">5.文件权限位与umask</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">5.文件权限位与umask</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-11-30T07:11:00.000Z" title="Created 2026-11-30 15:11:00">2026-11-30</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-11-30T07:11:52.327Z" title="Updated 2026-11-30 15:11:52">2026-11-30</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Linux/">Linux</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><h1 id="Linux-文件权限位与-umask"><a href="#Linux-文件权限位与-umask" class="headerlink" title="Linux 文件权限位与 umask"></a>Linux 文件权限位与 umask</h1><p>文件权限是 Linux 最基础、也最容易被”背结论”糊弄过去的知识点。<br>这篇文章从零讲透三件事：</p>
+<ol>
+<li><strong>权限位</strong>：<code>rwx</code>、<code>ls -l</code> 的 10 个字符、八进制表示；</li>
+<li><strong>特殊权限位</strong>：<code>setuid</code>、<code>setgid</code>、<code>sticky</code>；</li>
+<li><strong>掩码 umask</strong>：新文件的权限是怎么算出来的。</li>
+</ol>
+<hr>
+<h2 id="一、权限解决什么问题"><a href="#一、权限解决什么问题" class="headerlink" title="一、权限解决什么问题"></a>一、权限解决什么问题</h2><p>Linux 是多用户系统，每个文件都要回答三个问题：</p>
+<ul>
+<li><strong>谁</strong>能访问？（属主 &#x2F; 同组 &#x2F; 其他人）</li>
+<li><strong>能做</strong>什么？（读 &#x2F; 写 &#x2F; 执行）</li>
+<li>对<strong>目录</strong>和<strong>普通文件</strong>，”读&#x2F;写&#x2F;执行”的含义还不一样。</li>
+</ul>
+<hr>
+<h2 id="二、权限模型：三类人-×-三种操作"><a href="#二、权限模型：三类人-×-三种操作" class="headerlink" title="二、权限模型：三类人 × 三种操作"></a>二、权限模型：三类人 × 三种操作</h2><h3 id="1-三类人"><a href="#1-三类人" class="headerlink" title="1. 三类人"></a>1. 三类人</h3><table>
+<thead>
+<tr>
+<th>身份</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>owner（属主，u）</strong></td>
+<td>文件的所有者，通常是创建者</td>
+</tr>
+<tr>
+<td><strong>group（属组，g）</strong></td>
+<td>文件所属的用户组</td>
+</tr>
+<tr>
+<td><strong>others（其他人，o）</strong></td>
+<td>既不是属主、也不在属组里的用户</td>
+</tr>
+</tbody></table>
+<p>还有一个 <strong>a（all）</strong>，表示 <code>u+g+o</code> 三类人。</p>
+<h3 id="2-三种操作"><a href="#2-三种操作" class="headerlink" title="2. 三种操作"></a>2. 三种操作</h3><table>
+<thead>
+<tr>
+<th>位</th>
+<th>字母</th>
+<th>值</th>
+<th>对普通文件</th>
+<th>对目录</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>读</td>
+<td><code>r</code></td>
+<td>4</td>
+<td>读取内容</td>
+<td><strong>列出目录项</strong>（<code>ls</code> 能看名字）</td>
+</tr>
+<tr>
+<td>写</td>
+<td><code>w</code></td>
+<td>2</td>
+<td>修改内容</td>
+<td><strong>创建&#x2F;删除&#x2F;重命名</strong>目录里的文件</td>
+</tr>
+<tr>
+<td>执行</td>
+<td><code>x</code></td>
+<td>1</td>
+<td>作为程序运行</td>
+<td><strong>进入目录</strong>（<code>cd</code>、访问其下路径）</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>记住两个反直觉的点：<br>**目录的 <code>w</code> 管”增删改名”**（删文件看目录权限，不看文件权限）；<br>**目录的 <code>x</code> 管”能不能进去”**（没有 <code>x</code>，就算有 <code>r</code> 也只能看到名字，看不到详情）。</p>
+</blockquote>
+<hr>
+<h2 id="三、ls-l-怎么读，以及这些字从哪来"><a href="#三、ls-l-怎么读，以及这些字从哪来" class="headerlink" title="三、ls -l 怎么读，以及这些字从哪来"></a>三、<code>ls -l</code> 怎么读，以及这些字从哪来</h2><p><strong>先给结论</strong>：<code>ls -l</code> 不是”万能状态查询”，而是<strong>遍历目录（<code>getdents</code>）+ 对每个条目调一次 <code>lstat</code> + 把 <code>struct stat</code> 的常用字段排版显示</strong>。它查的是<strong>文件元数据</strong>，而且只显示其中一部分。</p>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>定位</th>
+<th>覆盖范围</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ls</code></td>
+<td>列目录</td>
+<td>只有名字</td>
+</tr>
+<tr>
+<td><code>ls -l</code></td>
+<td>列目录 + 常用元数据</td>
+<td>权限&#x2F;类型、链接数、属主、属组、大小、mtime</td>
+</tr>
+<tr>
+<td><code>stat file</code></td>
+<td>单文件<strong>完整</strong>元数据</td>
+<td>整个 <code>struct stat</code>（含 atime、ctime、inode、blocks）</td>
+</tr>
+<tr>
+<td><code>stat -f dir</code></td>
+<td>文件系统状态</td>
+<td>类型、块大小、块数、inode 总数</td>
+</tr>
+<tr>
+<td><code>df -h</code> &#x2F; <code>df -i</code></td>
+<td>空间 &#x2F; inode 使用率</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>du</code></td>
+<td>目录实际占用</td>
+<td>汇总 <code>st_blocks</code></td>
+</tr>
+</tbody></table>
+<h3 id="1-来龙去脉：三步"><a href="#1-来龙去脉：三步" class="headerlink" title="1. 来龙去脉：三步"></a>1. 来龙去脉：三步</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">$ <span class="built_in">ls</span> -l</span><br><span class="line">-rw-r--r--  1 alice dev  1024 Nov 30 10:00 notes.txt</span><br><span class="line">drwxr-xr-x  2 alice dev  4096 Nov 30 10:00 docs</span><br><span class="line">lrwxrwxrwx  1 alice dev     8 Nov 30 10:00 <span class="built_in">link</span> -&gt; notes.txt</span><br></pre></td></tr></table></figure>
+
+<p><code>ls -l</code> 不是”读出一行现成的字符串”，而是现场拼出来的：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">① getdents64()      从目录读出名字列表（只有名字和 inode 号）</span><br><span class="line">② lstat(每个名字)    内核返回 struct stat（权限、链接数、uid、大小、时间）</span><br><span class="line">③ ls 格式化         把 struct stat 的字段按固定顺序排版</span><br></pre></td></tr></table></figure>
+
+<p>所以：**<code>ls</code> 不带 <code>-l</code> 时只做 ①（很快）；带 <code>-l</code> 要对每个文件做一次 <code>lstat</code>，大目录会明显变慢。**</p>
+<h3 id="2-每一列来自哪个字段"><a href="#2-每一列来自哪个字段" class="headerlink" title="2. 每一列来自哪个字段"></a>2. 每一列来自哪个字段</h3><table>
+<thead>
+<tr>
+<th>列</th>
+<th>例子</th>
+<th>来源</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>权限 + 类型</td>
+<td><code>-rw-r--r--</code></td>
+<td><code>st_mode</code>（高 4 位类型 + 低 12 位权限）</td>
+</tr>
+<tr>
+<td>链接数</td>
+<td><code>1</code></td>
+<td><code>st_nlink</code></td>
+</tr>
+<tr>
+<td>属主</td>
+<td><code>alice</code></td>
+<td><code>st_uid</code> → 查 <code>/etc/passwd</code></td>
+</tr>
+<tr>
+<td>属组</td>
+<td><code>dev</code></td>
+<td><code>st_gid</code> → 查 <code>/etc/group</code></td>
+</tr>
+<tr>
+<td>大小</td>
+<td><code>1024</code></td>
+<td><code>st_size</code></td>
+</tr>
+<tr>
+<td>时间</td>
+<td><code>Nov 30 10:00</code></td>
+<td><code>st_mtim</code>（mtime）</td>
+</tr>
+<tr>
+<td>名字</td>
+<td><code>notes.txt</code></td>
+<td>来自 ① 的目录项，<strong>不在 <code>stat</code> 里</strong></td>
+</tr>
+</tbody></table>
+<p>第一列共 10 个字符：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">-  rw-  r--  r--</span><br><span class="line">│   │    │    │</span><br><span class="line">│   │    │    └─ others：r--</span><br><span class="line">│   │    └────── group：r--</span><br><span class="line">│   └─────────── owner：rw-</span><br><span class="line">└─────────────── 文件类型</span><br></pre></td></tr></table></figure>
+
+<h3 id="3-文件类型字符"><a href="#3-文件类型字符" class="headerlink" title="3. 文件类型字符"></a>3. 文件类型字符</h3><table>
+<thead>
+<tr>
+<th>字符</th>
+<th>类型</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>-</code></td>
+<td>普通文件</td>
+</tr>
+<tr>
+<td><code>d</code></td>
+<td>目录</td>
+</tr>
+<tr>
+<td><code>l</code></td>
+<td>符号链接</td>
+</tr>
+<tr>
+<td><code>c</code></td>
+<td>字符设备</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td>块设备</td>
+</tr>
+<tr>
+<td><code>p</code></td>
+<td>命名管道（FIFO）</td>
+</tr>
+<tr>
+<td><code>s</code></td>
+<td>本地 socket</td>
+</tr>
+</tbody></table>
+<h3 id="4-后面三组"><a href="#4-后面三组" class="headerlink" title="4. 后面三组"></a>4. 后面三组</h3><p>每组三个字符，固定顺序 <code>rwx</code>，没有权限就是 <code>-</code>。</p>
+<h3 id="5-第一列的本质：st-mode-的低-12-位"><a href="#5-第一列的本质：st-mode-的低-12-位" class="headerlink" title="5. 第一列的本质：st_mode 的低 12 位"></a>5. 第一列的本质：<code>st_mode</code> 的低 12 位</h3><p><code>st_mode</code> 是 inode 里的一个 16 位整数：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">类型(高 4 位) | 特殊位(3) | owner(3) | group(3) | others(3)</span><br><span class="line"> 0o100000     |  0o4000   |  0o700   |  0o070   |  0o007</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>高 4 位：文件类型（<code>-</code> &#x2F; <code>d</code> &#x2F; <code>l</code> &#x2F; <code>c</code> &#x2F; <code>b</code> &#x2F; <code>p</code> &#x2F; <code>s</code>）；</li>
+<li>低 12 位：<strong>权限位</strong>（9 个 <code>rwx</code> + 3 个特殊位）。</li>
+</ul>
+<p>同一个值有三种写法：</p>
+<table>
+<thead>
+<tr>
+<th>形式</th>
+<th>例子</th>
+<th>谁产生</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>二进制位</td>
+<td><code>110 100 100</code></td>
+<td>内核存储</td>
+</tr>
+<tr>
+<td>八进制</td>
+<td><code>0644</code></td>
+<td><code>chmod</code> 输入、<code>stat</code> 输出</td>
+</tr>
+<tr>
+<td>字母</td>
+<td><code>-rw-r--r--</code></td>
+<td><code>ls -l</code> 显示</td>
+</tr>
+</tbody></table>
+<p>所以 <code>ls -l</code> 的第一列<strong>就是权限位本身</strong>，只是换成了可读形式：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">chmod 640 file   → 内核把 inode 里的低 12 位改成 0640</span><br><span class="line">lstat()          → 用户态拿到 st_mode</span><br><span class="line">ls -l            → 解码成 &quot;-rw-r-----&quot;</span><br><span class="line">stat             → 同时打印 0640 和 &quot;-rw-r-----&quot;</span><br></pre></td></tr></table></figure>
+
+<p><strong>一句话：<code>st_mode</code> 是存储形式，<code>ls -l</code> 是显示形式，<code>chmod</code> 是修改入口。</strong></p>
+<hr>
+<h2 id="四、八进制表示"><a href="#四、八进制表示" class="headerlink" title="四、八进制表示"></a>四、八进制表示</h2><p><code>st_mode</code> 的低 12 位用八进制写最方便：每个 <code>rwx</code> 组正好是一位 0–7。</p>
+<p>每个权限位对应一个值：</p>
+<table>
+<thead>
+<tr>
+<th>位</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>r</code></td>
+<td>4</td>
+</tr>
+<tr>
+<td><code>w</code></td>
+<td>2</td>
+</tr>
+<tr>
+<td><code>x</code></td>
+<td>1</td>
+</tr>
+</tbody></table>
+<p>每组三个位相加，得到一个 0–7 的数字：</p>
+<table>
+<thead>
+<tr>
+<th>数字</th>
+<th>二进制</th>
+<th>权限</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td>000</td>
+<td><code>---</code></td>
+</tr>
+<tr>
+<td>1</td>
+<td>001</td>
+<td><code>--x</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>010</td>
+<td><code>-w-</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>011</td>
+<td><code>-wx</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>100</td>
+<td><code>r--</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>101</td>
+<td><code>r-x</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>110</td>
+<td><code>rw-</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>111</td>
+<td><code>rwx</code></td>
+</tr>
+</tbody></table>
+<p>三组拼起来就是三位八进制数：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">0600  →  owner=6(rw-)  group=0(---)  others=0(---)  →  -rw-------</span><br><span class="line">0755  →  owner=7(rwx)  group=5(r-x)  others=5(r-x)  →  -rwxr-xr-x</span><br><span class="line">0644  →  owner=6(rw-)  group=4(r--)  others=4(r--)  →  -rw-r--r--</span><br></pre></td></tr></table></figure>
+
+<h3 id="常见取值"><a href="#常见取值" class="headerlink" title="常见取值"></a>常见取值</h3><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>符号</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0600</code></td>
+<td><code>-rw-------</code></td>
+<td>私有文件（配置、密钥）</td>
+</tr>
+<tr>
+<td><code>0644</code></td>
+<td><code>-rw-r--r--</code></td>
+<td>普通文件</td>
+</tr>
+<tr>
+<td><code>0666</code></td>
+<td><code>-rw-rw-rw-</code></td>
+<td>全员可写（几乎不该用）</td>
+</tr>
+<tr>
+<td><code>0700</code></td>
+<td><code>drwx------</code></td>
+<td>私有目录</td>
+</tr>
+<tr>
+<td><code>0755</code></td>
+<td><code>drwxr-xr-x</code></td>
+<td>公开目录、可执行文件</td>
+</tr>
+<tr>
+<td><code>0777</code></td>
+<td><code>drwxrwxrwx</code></td>
+<td>全员可读写执行（危险）</td>
+</tr>
+</tbody></table>
+<h3 id="⚠️-前导-0-很重要"><a href="#⚠️-前导-0-很重要" class="headerlink" title="⚠️ 前导 0 很重要"></a>⚠️ 前导 0 很重要</h3><p>在 C&#x2F;C++ 里，<code>0600</code> 是<strong>八进制</strong>，<code>600</code> 是<strong>十进制</strong>。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">chmod(<span class="string">&quot;f&quot;</span>, <span class="number">0600</span>);   <span class="comment">// 正确：-rw-------</span></span><br><span class="line">chmod(<span class="string">&quot;f&quot;</span>, <span class="number">600</span>);    <span class="comment">// 错误：600 十进制 = 0o1130，带上 sticky 和奇怪的执行位</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>永远写前导 0</strong>，这也是权限习惯写成四位（如 <code>0644</code>、<code>0755</code>）的原因。</p>
+<hr>
+<h2 id="五、umask：新文件的权限是怎么定的"><a href="#五、umask：新文件的权限是怎么定的" class="headerlink" title="五、umask：新文件的权限是怎么定的"></a>五、umask：新文件的权限是怎么定的</h2><h3 id="1-基础规律"><a href="#1-基础规律" class="headerlink" title="1. 基础规律"></a>1. 基础规律</h3><p>新建文件&#x2F;目录时，内核并不是直接用 <code>mode</code>，而是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">文件默认基准 = 0666   （不含执行位，执行权限要显式给）</span><br><span class="line">目录默认基准 = 0777</span><br><span class="line"></span><br><span class="line">最终权限 = 基准 &amp; ~umask</span><br></pre></td></tr></table></figure>
+
+<p><code>umask</code> 是”屏蔽位”：<strong>umask 里为 1 的位，最终权限里就为 0</strong>。</p>
+<blockquote>
+<p><code>umask</code> <strong>不存储、也不出现在 <code>st_mode</code> 里</strong>：它只在”创建文件那一刻”参与一次运算，之后 inode 里只剩结果。所以 <code>chmod</code> 改不动它，<code>ls -l</code> 也看不到它的痕迹。</p>
+</blockquote>
+<h3 id="2-常见-umask"><a href="#2-常见-umask" class="headerlink" title="2. 常见 umask"></a>2. 常见 umask</h3><table>
+<thead>
+<tr>
+<th>umask</th>
+<th>文件最终权限</th>
+<th>目录最终权限</th>
+<th>场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0022</code></td>
+<td><code>0644</code></td>
+<td><code>0755</code></td>
+<td>多用户系统默认</td>
+</tr>
+<tr>
+<td><code>0002</code></td>
+<td><code>0664</code></td>
+<td><code>0775</code></td>
+<td>同组协作</td>
+</tr>
+<tr>
+<td><code>0077</code></td>
+<td><code>0600</code></td>
+<td><code>0700</code></td>
+<td>私有（严格）</td>
+</tr>
+<tr>
+<td><code>0000</code></td>
+<td><code>0666</code></td>
+<td><code>0777</code></td>
+<td>最宽松（危险）</td>
+</tr>
+</tbody></table>
+<p>计算示例：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">umask = 022 = ----w--w-</span><br><span class="line">0666 = rw-rw-rw-</span><br><span class="line">~022 = rwxr-xr-x（按位取反，只看权限位）</span><br><span class="line">0666 &amp; ~022 = rw-r--r-- = 0644</span><br></pre></td></tr></table></figure>
+
+<h3 id="3-查看与修改"><a href="#3-查看与修改" class="headerlink" title="3. 查看与修改"></a>3. 查看与修改</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">$ <span class="built_in">umask</span></span><br><span class="line">0022</span><br><span class="line"></span><br><span class="line">$ <span class="built_in">umask</span> 077          <span class="comment"># 临时改（只影响当前 shell 及其子进程）</span></span><br><span class="line">$ <span class="built_in">umask</span> 022</span><br></pre></td></tr></table></figure>
+
+<p>永久修改：写进 shell 启动文件（如 <code>~/.bashrc</code>）或 <code>/etc/profile</code>。</p>
+<h3 id="4-两个容易混淆的点"><a href="#4-两个容易混淆的点" class="headerlink" title="4. 两个容易混淆的点"></a>4. 两个容易混淆的点</h3><ul>
+<li>**umask 只能”削”，不能”加”**：它只会把权限位清零，不会给权限；</li>
+<li><strong><code>chmod</code> 不受 umask 影响</strong>：umask 只管”新建”，不管”修改已有文件”。</li>
+</ul>
+<hr>
+<h2 id="六、chmod：改权限"><a href="#六、chmod：改权限" class="headerlink" title="六、chmod：改权限"></a>六、<code>chmod</code>：改权限</h2><h3 id="1-符号法"><a href="#1-符号法" class="headerlink" title="1. 符号法"></a>1. 符号法</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">chmod</span> u+x file        <span class="comment"># 属主加执行</span></span><br><span class="line"><span class="built_in">chmod</span> go-w file       <span class="comment"># 同组和其他人去掉写</span></span><br><span class="line"><span class="built_in">chmod</span> a=r file        <span class="comment"># 所有人只读</span></span><br><span class="line"><span class="built_in">chmod</span> u=rw,g=r,o= file</span><br><span class="line"><span class="built_in">chmod</span> -R u+rwX <span class="built_in">dir</span>    <span class="comment"># 递归；大写 X 只给目录和本来就可执行的文件加 x</span></span><br></pre></td></tr></table></figure>
+
+<p>格式：<code>[ugoa][+-=][rwxXst]</code>。</p>
+<h3 id="2-数字法"><a href="#2-数字法" class="headerlink" title="2. 数字法"></a>2. 数字法</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">chmod</span> 600 file</span><br><span class="line"><span class="built_in">chmod</span> 755 script</span><br><span class="line"><span class="built_in">chmod</span> 4755 program    <span class="comment"># setuid</span></span><br><span class="line"><span class="built_in">chmod</span> 1777 /tmp       <span class="comment"># sticky</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="3-递归要小心"><a href="#3-递归要小心" class="headerlink" title="3. 递归要小心"></a>3. 递归要小心</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">chmod</span> -R 777 <span class="built_in">dir</span>      <span class="comment"># 危险：把目录里所有文件都变成全员可写可执行</span></span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="七、chown-chgrp：改归属"><a href="#七、chown-chgrp：改归属" class="headerlink" title="七、chown &#x2F; chgrp：改归属"></a>七、<code>chown</code> &#x2F; <code>chgrp</code>：改归属</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">chown</span> alice file           <span class="comment"># 改属主</span></span><br><span class="line"><span class="built_in">chown</span> alice:dev file       <span class="comment"># 属主 + 属组</span></span><br><span class="line"><span class="built_in">chgrp</span> dev file             <span class="comment"># 只改属组</span></span><br><span class="line"><span class="built_in">chown</span> -R alice:dev <span class="built_in">dir</span>     <span class="comment"># 递归</span></span><br></pre></td></tr></table></figure>
+
+<p>规则：</p>
+<ul>
+<li><strong>只有 root 能改属主</strong>；</li>
+<li>普通用户可以改属组，但只能改成自己所在的组；</li>
+<li>符号链接默认改的是<strong>目标</strong>（<code>chown -h</code> 改链接本身）。</li>
+</ul>
+<hr>
+<h2 id="八、特殊权限位"><a href="#八、特殊权限位" class="headerlink" title="八、特殊权限位"></a>八、特殊权限位</h2><p>除了三组 <code>rwx</code>，还有三个特殊位，写在<strong>最前面</strong>（一共四位）：</p>
+<table>
+<thead>
+<tr>
+<th>位</th>
+<th>八进制</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>setuid</strong></td>
+<td><code>4000</code></td>
+<td>程序以<strong>文件属主</strong>的身份运行（如 <code>passwd</code>）</td>
+</tr>
+<tr>
+<td><strong>setgid</strong></td>
+<td><code>2000</code></td>
+<td>文件以<strong>属组</strong>身份运行；目录里新建文件<strong>继承属组</strong></td>
+</tr>
+<tr>
+<td><strong>sticky</strong></td>
+<td><code>1000</code></td>
+<td>目录里只有<strong>文件属主&#x2F;目录属主&#x2F;root</strong> 能删除或改名（如 <code>/tmp</code>）</td>
+</tr>
+</tbody></table>
+<h3 id="1-ls-l-里怎么看"><a href="#1-ls-l-里怎么看" class="headerlink" title="1. ls -l 里怎么看"></a>1. <code>ls -l</code> 里怎么看</h3><ul>
+<li>setuid：属主 <code>x</code> 位变成 <code>s</code>（有 <code>x</code>）或 <code>S</code>（无 <code>x</code>）；</li>
+<li>setgid：属组 <code>x</code> 位变成 <code>s</code>&#x2F;<code>S</code>；</li>
+<li>sticky：其他人 <code>x</code> 位变成 <code>t</code>&#x2F;<code>T</code>。</li>
+</ul>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">$ <span class="built_in">ls</span> -l /usr/bin/passwd</span><br><span class="line">-rwsr-xr-x   <span class="comment"># 属主执行位是 s → setuid</span></span><br><span class="line"></span><br><span class="line">$ <span class="built_in">ls</span> -ld /tmp</span><br><span class="line">drwxrwxrwt   <span class="comment"># 其他人执行位是 t → sticky</span></span><br><span class="line"></span><br><span class="line">$ <span class="built_in">ls</span> -ld shared/</span><br><span class="line">drwxrwsr-x   <span class="comment"># 属组执行位是 s → setgid</span></span><br></pre></td></tr></table></figure>
+
+<p>大写 <code>S</code>&#x2F;<code>T</code> 表示”有特殊位，但没有对应的 <code>x</code>“，通常说明配置有问题。</p>
+<h3 id="2-典型用途"><a href="#2-典型用途" class="headerlink" title="2. 典型用途"></a>2. 典型用途</h3><ul>
+<li><code>passwd</code>：setuid，普通用户也能改 <code>/etc/shadow</code>；</li>
+<li>协作目录：setgid，新建文件自动属于该组；</li>
+<li><code>/tmp</code>：sticky，人人可写，但只能删自己的文件。</li>
+</ul>
+<hr>
+<h2 id="九、目录权限的特殊性（面试高频）"><a href="#九、目录权限的特殊性（面试高频）" class="headerlink" title="九、目录权限的特殊性（面试高频）"></a>九、目录权限的特殊性（面试高频）</h2><table>
+<thead>
+<tr>
+<th>目录权限</th>
+<th>能做什么</th>
+<th>不能做什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>r--</code></td>
+<td>看到文件名（<code>ls</code> 列名字）</td>
+<td>不能 <code>cd</code>，不能看文件详情（<code>ls -l</code> 失败）</td>
+</tr>
+<tr>
+<td><code>--x</code></td>
+<td>能 <code>cd</code>、能访问已知路径</td>
+<td>不能列目录</td>
+</tr>
+<tr>
+<td><code>rwx</code></td>
+<td>完整权限</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p><strong>删除文件看的是目录权限</strong>（<code>w</code> + <code>x</code>），不是文件本身的权限：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 目录没有 w，即使文件是 777 也删不掉</span></span><br><span class="line"><span class="comment"># 目录有 w+x，即使文件是 000 也能删</span></span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="十、ACL-简介"><a href="#十、ACL-简介" class="headerlink" title="十、ACL 简介"></a>十、ACL 简介</h2><p>传统权限只有”属主&#x2F;组&#x2F;其他人”三档，不够用时用 ACL：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">$ setfacl -m u:bob:rw file     <span class="comment"># 给 bob 单独加读写</span></span><br><span class="line">$ getfacl file                 <span class="comment"># 查看 ACL</span></span><br><span class="line">$ setfacl -x u:bob file        <span class="comment"># 删除 bob 的 ACL</span></span><br></pre></td></tr></table></figure>
+
+<p><code>ls -l</code> 里权限位末尾出现 <code>+</code> 就表示有 ACL：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">-rw-rw-r--+ 1 alice dev ...</span><br></pre></td></tr></table></figure>
+
+<p>ACL 里的 <strong>mask</strong> 会限制”组和其他人”的最大权限，容易和 umask 混淆，遇到再查。</p>
+<hr>
+<h2 id="十一、常见易错点"><a href="#十一、常见易错点" class="headerlink" title="十一、常见易错点"></a>十一、常见易错点</h2><table>
+<thead>
+<tr>
+<th>易错点</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>chmod 777</code> 解决一切</td>
+<td>往往掩盖了属主&#x2F;属组配置错误，而且带来安全风险</td>
+</tr>
+<tr>
+<td>以为删文件看文件权限</td>
+<td>实际看<strong>目录</strong>的 <code>w+x</code></td>
+</tr>
+<tr>
+<td>以为目录 <code>r</code> 就能 <code>cd</code></td>
+<td>需要 <code>x</code>；<code>r</code> 只负责”列名字”</td>
+</tr>
+<tr>
+<td>忘了 umask</td>
+<td>新建文件权限 &#x3D; 基准 &amp; ~umask，不是 <code>mode</code> 本身</td>
+</tr>
+<tr>
+<td>把 <code>600</code> 当八进制</td>
+<td>C&#x2F;C++ 里必须写 <code>0600</code></td>
+</tr>
+<tr>
+<td>符号链接的权限</td>
+<td>链接自身权限无意义（<code>lrwxrwxrwx</code>），<code>chmod</code> 改的是目标</td>
+</tr>
+<tr>
+<td>root 不受权限限制</td>
+<td>root 可绕过 <code>r/w</code>（有 <code>CAP_DAC_OVERRIDE</code>），但执行仍需至少一个 <code>x</code></td>
+</tr>
+<tr>
+<td>setuid 滥用</td>
+<td>setuid 程序是提权攻击的重点，能不用就不用</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="十二、速查表"><a href="#十二、速查表" class="headerlink" title="十二、速查表"></a>十二、速查表</h2><h3 id="1-八进制"><a href="#1-八进制" class="headerlink" title="1. 八进制"></a>1. 八进制</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">r=4  w=2  x=1</span><br><span class="line">7=rwx  6=rw-  5=r-x  4=r--  3=-wx  2=-w-  1=--x  0=---</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-常见模式"><a href="#2-常见模式" class="headerlink" title="2. 常见模式"></a>2. 常见模式</h3><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>符号</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0600</code></td>
+<td><code>-rw-------</code></td>
+<td>私有文件</td>
+</tr>
+<tr>
+<td><code>0644</code></td>
+<td><code>-rw-r--r--</code></td>
+<td>普通文件</td>
+</tr>
+<tr>
+<td><code>0700</code></td>
+<td><code>drwx------</code></td>
+<td>私有目录</td>
+</tr>
+<tr>
+<td><code>0755</code></td>
+<td><code>drwxr-xr-x</code></td>
+<td>公开目录&#x2F;可执行</td>
+</tr>
+<tr>
+<td><code>4755</code></td>
+<td><code>-rwsr-xr-x</code></td>
+<td>setuid 程序</td>
+</tr>
+<tr>
+<td><code>2775</code></td>
+<td><code>drwxrwsr-x</code></td>
+<td>setgid 协作目录</td>
+</tr>
+<tr>
+<td><code>1777</code></td>
+<td><code>drwxrwxrwt</code></td>
+<td>粘滞位目录（&#x2F;tmp）</td>
+</tr>
+</tbody></table>
+<h3 id="3-umask"><a href="#3-umask" class="headerlink" title="3. umask"></a>3. umask</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">最终权限 = 基准 &amp; ~umask</span><br><span class="line">文件基准 = 0666      目录基准 = 0777</span><br><span class="line">umask 022 → 文件 0644，目录 0755</span><br><span class="line">umask 077 → 文件 0600，目录 0700</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="十三、总结"><a href="#十三、总结" class="headerlink" title="十三、总结"></a>十三、总结</h2><ol>
+<li><strong>三类人 × 三种操作</strong>：<code>rwx</code> × <code>owner/group/others</code>；</li>
+<li><strong>八进制</strong>：<code>r=4, w=2, x=1</code>，三组拼成三位数，前导 0 表示八进制；</li>
+<li><strong>目录特殊</strong>：<code>r</code> 列名字、<code>x</code> 进入、<code>w</code> 增删改名；删文件看目录权限；</li>
+<li><strong>特殊位</strong>：setuid(4)、setgid(2)、sticky(1)；</li>
+<li><strong>umask</strong>：只管新建，公式 <code>基准 &amp; ~umask</code>，只能削不能加；</li>
+<li><strong>chmod&#x2F;chown&#x2F;chgrp</strong>：改权限、改属主、改属组，递归要小心；</li>
+<li><strong><code>st_mode</code> 是根</strong>：权限位 &#x3D; 它的低 12 位，<code>ls -l</code> 是它的字母显示，<code>chmod</code> 是它的写入入口，<code>umask</code> 只在创建时过滤一次。</li>
+</ol>
+<blockquote>
+<p>一句话：<strong>权限位回答”谁能对文件做什么”，umask 回答”新建的文件默认给什么权限”——前者是结果，后者是来源。</strong></p>
+</blockquote>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/2026/11/30/5-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8Eumask/">http://example.com/2026/11/30/5-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8Eumask/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/Linux%E6%96%87%E4%BB%B6%E7%B3%BB%E7%BB%9F/">Linux文件系统</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related full-width" href="/2026/11/30/4-inode%E5%92%8Cblock/" title="4.inode和block"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">4.inode和block</div></div><div class="info-2"><div class="info-item-1">Linux inode 与 block理解 Linux 文件系统，绕不开两个东西：block（数据块） 和 inode（索引节点）。 一句话概括：  inode 是文件的”身份证 + 目录索引”，记录元数据和数据块位置；block 是磁盘上实际存放数据的”格子”。  很多现象都能用它们解释：软链接为什么大小等于路径长度、rm 之后空间为什么不释放、磁盘明明有空却写不进去……  一、block 是什么1. 定义block 是文件系统分配磁盘空间的最小单位，常见大小是 4 KiB。 一个文件的内容会被切成若干块，散落在磁盘上；**块是”实际装数据的格子”**。 2. 核心特征 文件按块分配，不是按字节：1 字节的文件也会占满一个块（内部碎片）； 块越大，顺序读写吞吐越高，但小文件浪费越多； 读写最好按块对齐，否则内核要”读-改-写”； 块大小在格式化时确定，影响单文件最大大小。  3. 和程序的关系应用层的缓冲区通常按块&#x2F;页对齐：    场景 常用大小 原因    read() 缓冲 4 KiB 匹配页&#x2F;块大小，减少系统调用   大文件复制 64 KiB～1 Mi...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>Related Articles</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/2026/11/30/4-inode%E5%92%8Cblock/" title="4.inode和block"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-30</div><div class="info-item-2">4.inode和block</div></div><div class="info-2"><div class="info-item-1">Linux inode 与 block理解 Linux 文件系统，绕不开两个东西：block（数据块） 和 inode（索引节点）。 一句话概括：  inode 是文件的”身份证 + 目录索引”，记录元数据和数据块位置；block 是磁盘上实际存放数据的”格子”。  很多现象都能用它们解释：软链接为什么大小等于路径长度、rm 之后空间为什么不释放、磁盘明明有空却写不进去……  一、block 是什么1. 定义block 是文件系统分配磁盘空间的最小单位，常见大小是 4 KiB。 一个文件的内容会被切成若干块，散落在磁盘上；**块是”实际装数据的格子”**。 2. 核心特征 文件按块分配，不是按字节：1 字节的文件也会占满一个块（内部碎片）； 块越大，顺序读写吞吐越高，但小文件浪费越多； 读写最好按块对齐，否则内核要”读-改-写”； 块大小在格式化时确定，影响单文件最大大小。  3. 和程序的关系应用层的缓冲区通常按块&#x2F;页对齐：    场景 常用大小 原因    read() 缓冲 4 KiB 匹配页&#x2F;块大小，减少系统调用   大文件复制 64 KiB～1 Mi...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">82</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">11</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#Linux-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8E-umask"><span class="toc-number">1.</span> <span class="toc-text">Linux 文件权限位与 umask</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E6%9D%83%E9%99%90%E8%A7%A3%E5%86%B3%E4%BB%80%E4%B9%88%E9%97%AE%E9%A2%98"><span class="toc-number">1.1.</span> <span class="toc-text">一、权限解决什么问题</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%9D%83%E9%99%90%E6%A8%A1%E5%9E%8B%EF%BC%9A%E4%B8%89%E7%B1%BB%E4%BA%BA-%C3%97-%E4%B8%89%E7%A7%8D%E6%93%8D%E4%BD%9C"><span class="toc-number">1.2.</span> <span class="toc-text">二、权限模型：三类人 × 三种操作</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E4%B8%89%E7%B1%BB%E4%BA%BA"><span class="toc-number">1.2.1.</span> <span class="toc-text">1. 三类人</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E4%B8%89%E7%A7%8D%E6%93%8D%E4%BD%9C"><span class="toc-number">1.2.2.</span> <span class="toc-text">2. 三种操作</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81ls-l-%E6%80%8E%E4%B9%88%E8%AF%BB%EF%BC%8C%E4%BB%A5%E5%8F%8A%E8%BF%99%E4%BA%9B%E5%AD%97%E4%BB%8E%E5%93%AA%E6%9D%A5"><span class="toc-number">1.3.</span> <span class="toc-text">三、ls -l 怎么读，以及这些字从哪来</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E6%9D%A5%E9%BE%99%E5%8E%BB%E8%84%89%EF%BC%9A%E4%B8%89%E6%AD%A5"><span class="toc-number">1.3.1.</span> <span class="toc-text">1. 来龙去脉：三步</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E6%AF%8F%E4%B8%80%E5%88%97%E6%9D%A5%E8%87%AA%E5%93%AA%E4%B8%AA%E5%AD%97%E6%AE%B5"><span class="toc-number">1.3.2.</span> <span class="toc-text">2. 每一列来自哪个字段</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E6%96%87%E4%BB%B6%E7%B1%BB%E5%9E%8B%E5%AD%97%E7%AC%A6"><span class="toc-number">1.3.3.</span> <span class="toc-text">3. 文件类型字符</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-%E5%90%8E%E9%9D%A2%E4%B8%89%E7%BB%84"><span class="toc-number">1.3.4.</span> <span class="toc-text">4. 后面三组</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-%E7%AC%AC%E4%B8%80%E5%88%97%E7%9A%84%E6%9C%AC%E8%B4%A8%EF%BC%9Ast-mode-%E7%9A%84%E4%BD%8E-12-%E4%BD%8D"><span class="toc-number">1.3.5.</span> <span class="toc-text">5. 第一列的本质：st_mode 的低 12 位</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E5%85%AB%E8%BF%9B%E5%88%B6%E8%A1%A8%E7%A4%BA"><span class="toc-number">1.4.</span> <span class="toc-text">四、八进制表示</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B8%B8%E8%A7%81%E5%8F%96%E5%80%BC"><span class="toc-number">1.4.1.</span> <span class="toc-text">常见取值</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E2%9A%A0%EF%B8%8F-%E5%89%8D%E5%AF%BC-0-%E5%BE%88%E9%87%8D%E8%A6%81"><span class="toc-number">1.4.2.</span> <span class="toc-text">⚠️ 前导 0 很重要</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81umask%EF%BC%9A%E6%96%B0%E6%96%87%E4%BB%B6%E7%9A%84%E6%9D%83%E9%99%90%E6%98%AF%E6%80%8E%E4%B9%88%E5%AE%9A%E7%9A%84"><span class="toc-number">1.5.</span> <span class="toc-text">五、umask：新文件的权限是怎么定的</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E5%9F%BA%E7%A1%80%E8%A7%84%E5%BE%8B"><span class="toc-number">1.5.1.</span> <span class="toc-text">1. 基础规律</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E5%B8%B8%E8%A7%81-umask"><span class="toc-number">1.5.2.</span> <span class="toc-text">2. 常见 umask</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E6%9F%A5%E7%9C%8B%E4%B8%8E%E4%BF%AE%E6%94%B9"><span class="toc-number">1.5.3.</span> <span class="toc-text">3. 查看与修改</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-%E4%B8%A4%E4%B8%AA%E5%AE%B9%E6%98%93%E6%B7%B7%E6%B7%86%E7%9A%84%E7%82%B9"><span class="toc-number">1.5.4.</span> <span class="toc-text">4. 两个容易混淆的点</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81chmod%EF%BC%9A%E6%94%B9%E6%9D%83%E9%99%90"><span class="toc-number">1.6.</span> <span class="toc-text">六、chmod：改权限</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E7%AC%A6%E5%8F%B7%E6%B3%95"><span class="toc-number">1.6.1.</span> <span class="toc-text">1. 符号法</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E6%95%B0%E5%AD%97%E6%B3%95"><span class="toc-number">1.6.2.</span> <span class="toc-text">2. 数字法</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E9%80%92%E5%BD%92%E8%A6%81%E5%B0%8F%E5%BF%83"><span class="toc-number">1.6.3.</span> <span class="toc-text">3. 递归要小心</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81chown-chgrp%EF%BC%9A%E6%94%B9%E5%BD%92%E5%B1%9E"><span class="toc-number">1.7.</span> <span class="toc-text">七、chown &#x2F; chgrp：改归属</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E7%89%B9%E6%AE%8A%E6%9D%83%E9%99%90%E4%BD%8D"><span class="toc-number">1.8.</span> <span class="toc-text">八、特殊权限位</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-ls-l-%E9%87%8C%E6%80%8E%E4%B9%88%E7%9C%8B"><span class="toc-number">1.8.1.</span> <span class="toc-text">1. ls -l 里怎么看</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E5%85%B8%E5%9E%8B%E7%94%A8%E9%80%94"><span class="toc-number">1.8.2.</span> <span class="toc-text">2. 典型用途</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E7%9B%AE%E5%BD%95%E6%9D%83%E9%99%90%E7%9A%84%E7%89%B9%E6%AE%8A%E6%80%A7%EF%BC%88%E9%9D%A2%E8%AF%95%E9%AB%98%E9%A2%91%EF%BC%89"><span class="toc-number">1.9.</span> <span class="toc-text">九、目录权限的特殊性（面试高频）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81ACL-%E7%AE%80%E4%BB%8B"><span class="toc-number">1.10.</span> <span class="toc-text">十、ACL 简介</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E5%B8%B8%E8%A7%81%E6%98%93%E9%94%99%E7%82%B9"><span class="toc-number">1.11.</span> <span class="toc-text">十一、常见易错点</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%BA%8C%E3%80%81%E9%80%9F%E6%9F%A5%E8%A1%A8"><span class="toc-number">1.12.</span> <span class="toc-text">十二、速查表</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E5%85%AB%E8%BF%9B%E5%88%B6"><span class="toc-number">1.12.1.</span> <span class="toc-text">1. 八进制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E5%B8%B8%E8%A7%81%E6%A8%A1%E5%BC%8F"><span class="toc-number">1.12.2.</span> <span class="toc-text">2. 常见模式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-umask"><span class="toc-number">1.12.3.</span> <span class="toc-text">3. umask</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%89%E3%80%81%E6%80%BB%E7%BB%93"><span class="toc-number">1.13.</span> <span class="toc-text">十三、总结</span></a></li></ol></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/11/30/5-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8Eumask/" title="5.文件权限位与umask">5.文件权限位与umask</a><time datetime="2026-11-30T07:11:00.000Z" title="Created 2026-11-30 15:11:00">2026-11-30</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/11/30/4-inode%E5%92%8Cblock/" title="4.inode和block">4.inode和block</a><time datetime="2026-11-30T03:26:00.000Z" title="Created 2026-11-30 11:26:00">2026-11-30</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/11/27/14-noexcept/" title="14.noexcept">14.noexcept</a><time datetime="2026-11-26T16:45:00.000Z" title="Created 2026-11-27 00:45:00">2026-11-27</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/11/27/13-%E5%87%BD%E6%95%B0%E6%A0%88%E5%B8%A7/" title="13.函数栈帧">13.函数栈帧</a><time datetime="2026-11-26T16:41:00.000Z" title="Created 2026-11-27 00:41:00">2026-11-27</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/a2a/" title="A2A 技术文档导读">A2A 技术文档导读</a><time datetime="2026-11-09T02:18:00.000Z" title="Created 2026-11-09 10:18:00">2026-11-09</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
