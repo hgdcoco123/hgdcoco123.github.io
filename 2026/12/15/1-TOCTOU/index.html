@@ -1,0 +1,485 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>1.TOCTOU | dinghaiblog</title><meta name="author" content="dinghai"><meta name="copyright" content="dinghai"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="TOCTOU：检查与使用之间的时间窗口 名字是 Time-Of-Check To Time-Of-Use 的缩写。一句话：先”检查”某个对象，过一会儿再”使用”它——中间对象可能已经被换掉了。   一、一个最小例子1234if (access(path, W_OK) &#x3D;&#x3D; 0) &#123;         &#x2F;* 检查：这个路径可写吗 *&#x2F;    int fd &#x3D; open(path, O_WRO">
+<meta property="og:type" content="article">
+<meta property="og:title" content="1.TOCTOU">
+<meta property="og:url" content="http://example.com/2026/12/15/1-TOCTOU/index.html">
+<meta property="og:site_name" content="dinghaiblog">
+<meta property="og:description" content="TOCTOU：检查与使用之间的时间窗口 名字是 Time-Of-Check To Time-Of-Use 的缩写。一句话：先”检查”某个对象，过一会儿再”使用”它——中间对象可能已经被换掉了。   一、一个最小例子1234if (access(path, W_OK) &#x3D;&#x3D; 0) &#123;         &#x2F;* 检查：这个路径可写吗 *&#x2F;    int fd &#x3D; open(path, O_WRO">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="http://example.com/img/butterfly-icon.png">
+<meta property="article:published_time" content="2026-12-15T07:05:00.000Z">
+<meta property="article:modified_time" content="2026-12-15T06:56:02.658Z">
+<meta property="article:author" content="dinghai">
+<meta property="article:tag" content="安全">
+<meta property="article:tag" content="并发">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="http://example.com/img/butterfly-icon.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "1.TOCTOU",
+  "url": "http://example.com/2026/12/15/1-TOCTOU/",
+  "image": "http://example.com/img/butterfly-icon.png",
+  "datePublished": "2026-12-15T07:05:00.000Z",
+  "dateModified": "2026-12-15T06:56:02.658Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "dinghai",
+      "url": "http://example.com"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="http://example.com/2026/12/15/1-TOCTOU/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: 'Copy Successful',
+    error: 'Copy Failed',
+    noSupport: 'Browser Not Supported'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: 'Just now',
+    min: 'minutes ago',
+    hour: 'hours ago',
+    day: 'days ago',
+    month: 'months ago'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: 'Load More'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '1.TOCTOU',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 7.3.0"></head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">85</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">13</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">9</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="not-top-img" id="page-header"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">dinghaiblog</span></a><a class="nav-page-title" href="/"><span class="site-name">1.TOCTOU</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  Back to Home</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav></header><main class="layout" id="content-inner"><div id="post"><div id="post-info"><h1 class="post-title">1.TOCTOU</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">Created</span><time class="post-meta-date-created" datetime="2026-12-15T07:05:00.000Z" title="Created 2026-12-15 15:05:00">2026-12-15</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">Updated</span><time class="post-meta-date-updated" datetime="2026-12-15T06:56:02.658Z" title="Updated 2026-12-15 14:56:02">2026-12-15</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E7%BC%96%E7%A8%8B%E8%AE%BE%E8%AE%A1/">编程设计</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">Post Views:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div><article class="container post-content" id="article-container"><h1 id="TOCTOU：检查与使用之间的时间窗口"><a href="#TOCTOU：检查与使用之间的时间窗口" class="headerlink" title="TOCTOU：检查与使用之间的时间窗口"></a>TOCTOU：检查与使用之间的时间窗口</h1><blockquote>
+<p>名字是 <strong>Time-Of-Check To Time-Of-Use</strong> 的缩写。<br>一句话：<strong>先”检查”某个对象，过一会儿再”使用”它——中间对象可能已经被换掉了。</strong></p>
+</blockquote>
+<hr>
+<h2 id="一、一个最小例子"><a href="#一、一个最小例子" class="headerlink" title="一、一个最小例子"></a>一、一个最小例子</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (access(path, W_OK) == <span class="number">0</span>) &#123;         <span class="comment">/* 检查：这个路径可写吗 */</span></span><br><span class="line">    <span class="type">int</span> fd = open(path, O_WRONLY);     <span class="comment">/* 使用：打开它，准备写 */</span></span><br><span class="line">    ...</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>看起来没问题，但它有两个漏洞：</p>
+<p><strong>① 检查与使用判断的不是同一个”身份”。</strong> <code>access()</code> 用<strong>真实用户 ID</strong>（real uid）判断权限，<code>open()</code> 用的是<strong>有效用户 ID</strong>（effective uid）。在 setuid 程序里，两者可能不同——检查说”可写”，打开却说”没有权限”，或者反过来。</p>
+<p><strong>② 中间那个路径可能被换掉。</strong> 即使两个调用判断的 uid 相同，<code>path</code> 这个<strong>名字</strong>在两次调用之间可能被替换成指向别处的符号链接。检查时它指向 A，使用时它指向 B。</p>
+<p>所以它检查的是”那个名字当时指向的东西”，用的却是”这个名字现在指向的东西”。</p>
+<hr>
+<h2 id="二、窗口从哪里来"><a href="#二、窗口从哪里来" class="headerlink" title="二、窗口从哪里来"></a>二、窗口从哪里来</h2><p>TOCTOU 的”窗口”不是某个具体的时间长度，而是<strong>两个动作之间可能发生任何事</strong>。常见来源：</p>
+<table>
+<thead>
+<tr>
+<th>来源</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>调度</strong></td>
+<td>两个调用之间进程可能被抢占、其他线程&#x2F;进程运行</td>
+</tr>
+<tr>
+<td><strong>并发</strong></td>
+<td>另一个线程、另一个进程、另一个用户正在改这个对象</td>
+</tr>
+<tr>
+<td><strong>路径解析本身非原子</strong></td>
+<td>一个路径要逐级解析；每一级都可能被替换（符号链接、<code>rename</code>、重新挂载）</td>
+</tr>
+<tr>
+<td><strong>文件系统事件</strong></td>
+<td>同一个名字可能被删除重建、被绑定挂载覆盖</td>
+</tr>
+<tr>
+<td><strong>内容变化</strong></td>
+<td>你以为读到的内容，到真正使用时已经被改了</td>
+</tr>
+</tbody></table>
+<p>一句话：<strong>检查针对的是”某个时刻的某个状态”，但状态不是冻结的。</strong></p>
+<hr>
+<h2 id="三、要不要防？看威胁模型"><a href="#三、要不要防？看威胁模型" class="headerlink" title="三、要不要防？看威胁模型"></a>三、要不要防？看威胁模型</h2><p>TOCTOU 是一个通用概念，但是否需要防范取决于<strong>谁能在窗口里改东西</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>程序</th>
+<th>谁可能改</th>
+<th>需要防吗</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单线程小工具，自己刚创建的文件</td>
+<td>没人</td>
+<td>不用，但要写明这个假设</td>
+</tr>
+<tr>
+<td>多线程&#x2F;多进程服务</td>
+<td>线程、其他服务</td>
+<td>至少防并发</td>
+</tr>
+<tr>
+<td>多用户机器上的普通软件</td>
+<td>同机其他用户</td>
+<td>要，尤其涉及 <code>/tmp</code>、共享目录</td>
+</tr>
+<tr>
+<td>特权程序（setuid、root 守护进程）</td>
+<td>明确的攻击者</td>
+<td>必须，按”对方是恶意的”设计</td>
+</tr>
+</tbody></table>
+<p><strong>判断方法三问：</strong></p>
+<ol>
+<li>检查和使用之间有没有时间窗口？（有）</li>
+<li>谁能在窗口里改它？（只自己 &#x2F; 别人 &#x2F; 攻击者）</li>
+<li>如果检查错了或用错了，损失是什么？（小错误 &#x2F; 数据损坏 &#x2F; 越权 &#x2F; 泄漏凭据）</li>
+</ol>
+<p>第三个问题的答案决定要不要投入——但前两个问题的答案决定<strong>能不能不防</strong>。</p>
+<hr>
+<h2 id="四、常见的-TOCTOU-形态"><a href="#四、常见的-TOCTOU-形态" class="headerlink" title="四、常见的 TOCTOU 形态"></a>四、常见的 TOCTOU 形态</h2><table>
+<thead>
+<tr>
+<th>形态</th>
+<th>代码味道</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>权限检查再打开</strong></td>
+<td><code>access()</code> &#x2F; <code>stat()</code> 判断权限，然后 <code>open()</code></td>
+</tr>
+<tr>
+<td><strong>存在性检查再创建</strong></td>
+<td>“如果文件不存在就创建它”——检查完到创建之间别人先建了</td>
+</tr>
+<tr>
+<td><strong>存在性检查再删除</strong></td>
+<td>“如果存在就删”——检查完到删之间被重新创建</td>
+</tr>
+<tr>
+<td><strong>类型检查再使用</strong></td>
+<td>“是普通文件就打开”——中间被换成目录&#x2F;设备&#x2F;符号链接</td>
+</tr>
+<tr>
+<td><strong>目录穿越检查</strong></td>
+<td>检查路径是否在某个目录内，然后按路径打开——中间被换成符号链接指到外面</td>
+</tr>
+<tr>
+<td><strong>内容检查再使用</strong></td>
+<td>读一次检查内容，再读一次使用——两次之间文件变了</td>
+</tr>
+<tr>
+<td><strong>清理后重建</strong></td>
+<td>删掉名字、重建、写入——中间别人可以抢这个文件名</td>
+</tr>
+<tr>
+<td><strong>临时文件</strong></td>
+<td>自己拼一个 <code>/tmp/xxx</code> 名字再用——别人可以先占位或预置符号链接</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="五、核心防御原则"><a href="#五、核心防御原则" class="headerlink" title="五、核心防御原则"></a>五、核心防御原则</h2><p>只有两条，其余都是它们的变体：</p>
+<h3 id="原则一：能合并成一次系统调用的，就不要分两次"><a href="#原则一：能合并成一次系统调用的，就不要分两次" class="headerlink" title="原则一：能合并成一次系统调用的，就不要分两次"></a>原则一：能合并成一次系统调用的，就不要分两次</h3><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>不好的写法</th>
+<th>原子的写法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>创建新文件</td>
+<td>先检查存在，再 <code>open</code></td>
+<td><code>open(..., O_CREAT | O_EXCL)</code></td>
+</tr>
+<tr>
+<td>创建临时文件</td>
+<td>自己拼名字再建</td>
+<td><code>mkstemp()</code> 或 <code>O_TMPFILE</code></td>
+</tr>
+<tr>
+<td>替换文件</td>
+<td>先 <code>unlink</code> 再 <code>create</code></td>
+<td>写临时文件，再 <code>rename()</code> 覆盖</td>
+</tr>
+<tr>
+<td>挂载&#x2F;卸载</td>
+<td>先查是否挂载再挂</td>
+<td>直接执行，按返回码判断</td>
+</tr>
+</tbody></table>
+<h3 id="原则二：检查一次之后，把它绑定到一个句柄上，后面都用句柄"><a href="#原则二：检查一次之后，把它绑定到一个句柄上，后面都用句柄" class="headerlink" title="原则二：检查一次之后，把它绑定到一个句柄上，后面都用句柄"></a>原则二：检查一次之后，把它绑定到一个句柄上，后面都用句柄</h3><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>不好的写法</th>
+<th>基于 fd 的写法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>打开后查看属性</td>
+<td><code>stat(path)</code> 再 <code>open(path)</code></td>
+<td><code>open()</code> 后 <code>fstat(fd)</code></td>
+</tr>
+<tr>
+<td>改权限&#x2F;属主</td>
+<td><code>chmod(path)</code></td>
+<td><code>fchmod(fd)</code></td>
+</tr>
+<tr>
+<td>打开目录下的文件</td>
+<td><code>open(&quot;dir/file&quot;)</code></td>
+<td><code>openat(dirfd, &quot;file&quot;)</code></td>
+</tr>
+<tr>
+<td>需要路径 API 的场合</td>
+<td>再用路径拼一次</td>
+<td><code>/proc/self/fd/N</code></td>
+</tr>
+</tbody></table>
+<p>**”同一个 fd”意味着”同一个 inode”**——不管名字怎么变，fd 指向的对象不会变。</p>
+<hr>
+<h2 id="六、文件操作里的具体手法"><a href="#六、文件操作里的具体手法" class="headerlink" title="六、文件操作里的具体手法"></a>六、文件操作里的具体手法</h2><h3 id="1-O-NOFOLLOW-和-O-CLOEXEC"><a href="#1-O-NOFOLLOW-和-O-CLOEXEC" class="headerlink" title="1. O_NOFOLLOW 和 O_CLOEXEC"></a>1. <code>O_NOFOLLOW</code> 和 <code>O_CLOEXEC</code></h3><ul>
+<li><code>O_NOFOLLOW</code>：如果最后一段是符号链接，打开失败（<code>ELOOP</code>）。<strong>注意它只管最后一段</strong>；</li>
+<li><code>O_CLOEXEC</code>：<code>exec</code> 时自动关闭，防止 fd 泄漏到子进程。</li>
+</ul>
+<h3 id="2-openat-逐段打开"><a href="#2-openat-逐段打开" class="headerlink" title="2. openat 逐段打开"></a>2. <code>openat</code> 逐段打开</h3><p>要真正防止”中间目录被换”，需要逐级打开、每级都用 <code>O_NOFOLLOW</code>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> dir = open(<span class="string">&quot;/some/dir&quot;</span>, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);</span><br><span class="line"><span class="type">int</span> fd  = openat(dir, <span class="string">&quot;file&quot;</span>, O_RDONLY | O_NOFOLLOW);</span><br></pre></td></tr></table></figure>
+
+<p>这样解析起点是 <code>dir</code> 的 fd，而不是路径字符串。</p>
+<h3 id="3-openat2-与-RESOLVE-（Linux-5-6-）"><a href="#3-openat2-与-RESOLVE-（Linux-5-6-）" class="headerlink" title="3. openat2 与 RESOLVE_*（Linux 5.6+）"></a>3. <code>openat2</code> 与 <code>RESOLVE_*</code>（Linux 5.6+）</h3><p>一次调用完成整条路径的受约束解析：</p>
+<table>
+<thead>
+<tr>
+<th>flag</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>RESOLVE_BENEATH</code></td>
+<td>解析过程不得跳出起始目录</td>
+</tr>
+<tr>
+<td><code>RESOLVE_IN_ROOT</code></td>
+<td>把起始目录当成根来解析</td>
+</tr>
+<tr>
+<td><code>RESOLVE_NO_SYMLINKS</code></td>
+<td>禁止跟随任何符号链接</td>
+</tr>
+<tr>
+<td><code>RESOLVE_NO_XDEV</code></td>
+<td>不允许跨越挂载点</td>
+</tr>
+</tbody></table>
+<h3 id="4-open-完了一定-fstat-fd"><a href="#4-open-完了一定-fstat-fd" class="headerlink" title="4. open() 完了一定 fstat(fd)"></a>4. <code>open()</code> 完了一定 <code>fstat(fd)</code></h3><p>不要 <code>stat(path)</code> 之后相信”它就是那个普通文件”——要检查<strong>拿到的 fd 所指的对象</strong>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">fstat(fd, &amp;st);</span><br><span class="line"><span class="keyword">if</span> (!S_ISREG(st.st_mode)) &#123; <span class="comment">/* 拒绝 */</span> &#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="5-临时文件"><a href="#5-临时文件" class="headerlink" title="5. 临时文件"></a>5. 临时文件</h3><ul>
+<li><code>mkstemp()</code>：原子地创建唯一文件并返回打开好的 fd；</li>
+<li><code>O_TMPFILE</code> + <code>linkat()</code>：先建一个”没有名字”的文件，写完之后再给它一个名字——<strong>创建时根本不存在可被抢的名字</strong>；</li>
+<li>自己做临时目录：<code>mkdir</code> 一个 <code>0700</code> 的私有目录，而不是直接用 <code>/tmp</code> 下的共享路径。</li>
+</ul>
+<h3 id="6-替换文件：rename-才是原子的"><a href="#6-替换文件：rename-才是原子的" class="headerlink" title="6. 替换文件：rename() 才是原子的"></a>6. 替换文件：<code>rename()</code> 才是原子的</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">write(tmp, data);      <span class="comment">/* 写到临时文件 */</span></span><br><span class="line">fsync(tmp);</span><br><span class="line">rename(tmp, target);   <span class="comment">/* 原子替换：要么旧的，要么新的 */</span></span><br></pre></td></tr></table></figure>
+
+<p>不要 “先删目标、再写目标”——中间那一瞬间目标是不存在的。</p>
+<h3 id="7-已经打开之后，路径-API-怎么办"><a href="#7-已经打开之后，路径-API-怎么办" class="headerlink" title="7. 已经打开之后，路径 API 怎么办"></a>7. 已经打开之后，路径 API 怎么办</h3><p>有的接口只收路径（没有 fd 版本）。这时用 <code>/proc/self/fd/N</code>：它是一个”指向那个已打开 inode”的路径，把 fd 的确定性带过去。</p>
+<hr>
+<h2 id="七、为什么”检查两次”没用"><a href="#七、为什么”检查两次”没用" class="headerlink" title="七、为什么”检查两次”没用"></a>七、为什么”检查两次”没用</h2><p>有人想：那我检查两遍不就行了？</p>
+<p>不行，因为：</p>
+<ul>
+<li>两次检查之间仍然有窗口；</li>
+<li>而且第二次检查完到使用之间还有第三次窗口；</li>
+<li>攻击者只需要在你<strong>最后一次检查之后</strong>替换，就能成功。</li>
+</ul>
+<p><strong>安全的做法不是”多检查”，而是”让检查和使用变成同一个动作”。</strong></p>
+<hr>
+<h2 id="八、几个常见误解"><a href="#八、几个常见误解" class="headerlink" title="八、几个常见误解"></a>八、几个常见误解</h2><table>
+<thead>
+<tr>
+<th>误解</th>
+<th>实际</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>“加了文件锁就没事”</td>
+<td><code>flock</code>&#x2F;<code>fcntl</code> 锁大多只是<strong>劝告性的</strong>，别的进程可以不遵守；而且 <code>rename</code> 替换文件不受锁保护</td>
+</tr>
+<tr>
+<td>“<code>O_NOFOLLOW</code> 就安全了”</td>
+<td>它只作用于<strong>最后一段</strong>；中间目录仍可能被换成符号链接</td>
+</tr>
+<tr>
+<td>“用绝对路径就安全”</td>
+<td>绝对路径一样要逐级解析，每一级都可能被换</td>
+</tr>
+<tr>
+<td>“内容我都校验过了”</td>
+<td>校验读到的内容是一个对象；真正使用的可能是另一个对象（若按路径重新打开）</td>
+</tr>
+<tr>
+<td>“这是我自己的目录，没人会动”</td>
+<td>要看这个目录对谁可写；多用户系统的共享目录、<code>/tmp</code>、外部挂载都要防</td>
+</tr>
+<tr>
+<td>“<code>stat</code> 说是普通文件”</td>
+<td><code>stat</code> 跟 <code>lstat</code> 是两种语义；而且 <code>stat(path)</code> 描述的是一次历史状态</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="九、怎么在自己代码里找"><a href="#九、怎么在自己代码里找" class="headerlink" title="九、怎么在自己代码里找"></a>九、怎么在自己代码里找</h2><h3 id="1-审查清单"><a href="#1-审查清单" class="headerlink" title="1. 审查清单"></a>1. 审查清单</h3><ul>
+<li>有没有 <strong>检查一个路径 → 过一会儿再用同一个路径</strong> 的地方？</li>
+<li>有没有 **<code>access()</code> 之后 <code>open()</code>**？——<code>man 2 access</code> 明确警告这种用法有安全漏洞；</li>
+<li>有没有 **<code>stat()</code>&#x2F;<code>lstat()</code> 之后再 <code>open()</code>**？</li>
+<li>有没有 **”先判断存在，再删除或创建”**？</li>
+<li>有没有 <strong>自己拼临时文件名</strong>？</li>
+<li>有没有 **用字符串比较判断”路径在目录内”**，之后又按路径打开？</li>
+<li>有没有 <strong>读两次同一路径</strong>，中间依赖内容不变？</li>
+</ul>
+<h3 id="2-用工具找"><a href="#2-用工具找" class="headerlink" title="2. 用工具找"></a>2. 用工具找</h3><ul>
+<li>grep 关键字：<code>access(</code>、<code>stat(</code> + <code>open(</code>、<code>exists(</code> + <code>create(</code>；</li>
+<li>shell 脚本里的 <code>if [ -e ... ]</code> &#x2F; <code>test -f ...</code> 后跟操作；</li>
+<li><code>strace</code> 观察：同一路径被两次不同的系统调用解析。</li>
+</ul>
+<h3 id="3-测试"><a href="#3-测试" class="headerlink" title="3. 测试"></a>3. 测试</h3><ul>
+<li>高并发重试（两个进程同时对同一路径做操作）；</li>
+<li>在检查与使用之间人为替换目标（符号链接、<code>rename</code>）；</li>
+<li>用文件系统压力测试工具制造名字变动。</li>
+</ul>
+<hr>
+<h2 id="十、和几个相关概念的关系"><a href="#十、和几个相关概念的关系" class="headerlink" title="十、和几个相关概念的关系"></a>十、和几个相关概念的关系</h2><table>
+<thead>
+<tr>
+<th>概念</th>
+<th>关系</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>竞态条件（race condition）</strong></td>
+<td>更广的概念；TOCTOU 是其中一种特定形式</td>
+</tr>
+<tr>
+<td><strong>符号链接攻击</strong></td>
+<td>实现 TOCTOU 的一种最常见手段</td>
+</tr>
+<tr>
+<td><strong>原子性（atomicity）</strong></td>
+<td>TOCTOU 的本质是”两个动作之间没有原子性”；修复靠原子操作或 fd 绑定</td>
+</tr>
+<tr>
+<td><strong>文件锁</strong></td>
+<td>不能替代原子性；只能约束愿意遵守锁的人</td>
+</tr>
+<tr>
+<td><strong>版本检查 &#x2F; 乐观并发</strong></td>
+<td>“检查版本号 → 提交”，也要把检查与提交做成条件更新（CAS），而不是两次独立操作</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="一句话"><a href="#一句话" class="headerlink" title="一句话"></a>一句话</h2><blockquote>
+<p><strong>检查的是”某个名字在那个时刻指向的东西”，使用的是”这个名字现在指向的东西”。</strong><br>想让两者是同一个东西，就把它变成<strong>一次原子操作</strong>，或者把它<strong>钉在一个 fd 上</strong>。</p>
+</blockquote>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>Author: </span><span class="post-copyright-info"><a href="http://example.com">dinghai</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>Link: </span><span class="post-copyright-info"><a href="http://example.com/2026/12/15/1-TOCTOU/">http://example.com/2026/12/15/1-TOCTOU/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>Copyright Notice: </span><span class="post-copyright-info">All articles on this blog are licensed under <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> unless otherwise stated.</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/%E5%AE%89%E5%85%A8/">安全</a><a class="post-meta__tags" href="/tags/%E5%B9%B6%E5%8F%91/">并发</a></div><div class="post-share"><div class="social-share" data-image="/img/butterfly-icon.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related full-width" href="/2026/12/15/6-VFS%E5%AF%B9%E8%B1%A1%E6%A8%A1%E5%9E%8B/" title="6.VFS对象模型"><div class="cover" style="background: var(--default-bg-color)"></div><div class="info text-right"><div class="info-1"><div class="info-item-1">Next</div><div class="info-item-2">6.VFS对象模型</div></div><div class="info-2"><div class="info-item-1">Linux VFS 对象模型：super_block、inode、dentry、file内核怎么用四个对象把”文件系统”这件事描述出来——也就是 VFS（Virtual File System）。 一句话先立住：  VFS 让 ext4、tmpfs、proc、NFS 这些完全不同的文件系统，可以用同一套接口被访问。它用四个对象描述”文件系统”：super_block、inode、dentry、file。   一、为什么需要 VFS如果有 20 种文件系统，上层要调 open &#x2F; read &#x2F; write &#x2F; stat，难道要写 20 套？ VFS 就是这个中间层：对上层提供统一的文件和目录视图，把具体操作转发给各文件系统的实现。 它用四个对象描述整件事： 123456789101112                 ┌──────────────────────────┐                 │  super_block  ← 一个文件系统                 │   s_root ─────┐           │   ...</div></div></div></a></nav></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/butterfly-icon.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">dinghai</div><div class="author-info-description"></div><div class="site-data"><a href="/archives/"><div class="headline">Articles</div><div class="length-num">85</div></a><a href="/tags/"><div class="headline">Tags</div><div class="length-num">13</div></a><a href="/categories/"><div class="headline">Categories</div><div class="length-num">9</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/hgdcoco123"><i class="fab fa-github"></i><span>Follow Me</span></a></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>Announcement</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>Contents</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#TOCTOU%EF%BC%9A%E6%A3%80%E6%9F%A5%E4%B8%8E%E4%BD%BF%E7%94%A8%E4%B9%8B%E9%97%B4%E7%9A%84%E6%97%B6%E9%97%B4%E7%AA%97%E5%8F%A3"><span class="toc-number">1.</span> <span class="toc-text">TOCTOU：检查与使用之间的时间窗口</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E4%B8%80%E4%B8%AA%E6%9C%80%E5%B0%8F%E4%BE%8B%E5%AD%90"><span class="toc-number">1.1.</span> <span class="toc-text">一、一个最小例子</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E7%AA%97%E5%8F%A3%E4%BB%8E%E5%93%AA%E9%87%8C%E6%9D%A5"><span class="toc-number">1.2.</span> <span class="toc-text">二、窗口从哪里来</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E8%A6%81%E4%B8%8D%E8%A6%81%E9%98%B2%EF%BC%9F%E7%9C%8B%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B"><span class="toc-number">1.3.</span> <span class="toc-text">三、要不要防？看威胁模型</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E5%B8%B8%E8%A7%81%E7%9A%84-TOCTOU-%E5%BD%A2%E6%80%81"><span class="toc-number">1.4.</span> <span class="toc-text">四、常见的 TOCTOU 形态</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E6%A0%B8%E5%BF%83%E9%98%B2%E5%BE%A1%E5%8E%9F%E5%88%99"><span class="toc-number">1.5.</span> <span class="toc-text">五、核心防御原则</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%9F%E5%88%99%E4%B8%80%EF%BC%9A%E8%83%BD%E5%90%88%E5%B9%B6%E6%88%90%E4%B8%80%E6%AC%A1%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8%E7%9A%84%EF%BC%8C%E5%B0%B1%E4%B8%8D%E8%A6%81%E5%88%86%E4%B8%A4%E6%AC%A1"><span class="toc-number">1.5.1.</span> <span class="toc-text">原则一：能合并成一次系统调用的，就不要分两次</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%9F%E5%88%99%E4%BA%8C%EF%BC%9A%E6%A3%80%E6%9F%A5%E4%B8%80%E6%AC%A1%E4%B9%8B%E5%90%8E%EF%BC%8C%E6%8A%8A%E5%AE%83%E7%BB%91%E5%AE%9A%E5%88%B0%E4%B8%80%E4%B8%AA%E5%8F%A5%E6%9F%84%E4%B8%8A%EF%BC%8C%E5%90%8E%E9%9D%A2%E9%83%BD%E7%94%A8%E5%8F%A5%E6%9F%84"><span class="toc-number">1.5.2.</span> <span class="toc-text">原则二：检查一次之后，把它绑定到一个句柄上，后面都用句柄</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E6%96%87%E4%BB%B6%E6%93%8D%E4%BD%9C%E9%87%8C%E7%9A%84%E5%85%B7%E4%BD%93%E6%89%8B%E6%B3%95"><span class="toc-number">1.6.</span> <span class="toc-text">六、文件操作里的具体手法</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-O-NOFOLLOW-%E5%92%8C-O-CLOEXEC"><span class="toc-number">1.6.1.</span> <span class="toc-text">1. O_NOFOLLOW 和 O_CLOEXEC</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-openat-%E9%80%90%E6%AE%B5%E6%89%93%E5%BC%80"><span class="toc-number">1.6.2.</span> <span class="toc-text">2. openat 逐段打开</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-openat2-%E4%B8%8E-RESOLVE-%EF%BC%88Linux-5-6-%EF%BC%89"><span class="toc-number">1.6.3.</span> <span class="toc-text">3. openat2 与 RESOLVE_*（Linux 5.6+）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-open-%E5%AE%8C%E4%BA%86%E4%B8%80%E5%AE%9A-fstat-fd"><span class="toc-number">1.6.4.</span> <span class="toc-text">4. open() 完了一定 fstat(fd)</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-%E4%B8%B4%E6%97%B6%E6%96%87%E4%BB%B6"><span class="toc-number">1.6.5.</span> <span class="toc-text">5. 临时文件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-%E6%9B%BF%E6%8D%A2%E6%96%87%E4%BB%B6%EF%BC%9Arename-%E6%89%8D%E6%98%AF%E5%8E%9F%E5%AD%90%E7%9A%84"><span class="toc-number">1.6.6.</span> <span class="toc-text">6. 替换文件：rename() 才是原子的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-%E5%B7%B2%E7%BB%8F%E6%89%93%E5%BC%80%E4%B9%8B%E5%90%8E%EF%BC%8C%E8%B7%AF%E5%BE%84-API-%E6%80%8E%E4%B9%88%E5%8A%9E"><span class="toc-number">1.6.7.</span> <span class="toc-text">7. 已经打开之后，路径 API 怎么办</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E2%80%9D%E6%A3%80%E6%9F%A5%E4%B8%A4%E6%AC%A1%E2%80%9D%E6%B2%A1%E7%94%A8"><span class="toc-number">1.7.</span> <span class="toc-text">七、为什么”检查两次”没用</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E5%87%A0%E4%B8%AA%E5%B8%B8%E8%A7%81%E8%AF%AF%E8%A7%A3"><span class="toc-number">1.8.</span> <span class="toc-text">八、几个常见误解</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E6%80%8E%E4%B9%88%E5%9C%A8%E8%87%AA%E5%B7%B1%E4%BB%A3%E7%A0%81%E9%87%8C%E6%89%BE"><span class="toc-number">1.9.</span> <span class="toc-text">九、怎么在自己代码里找</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E5%AE%A1%E6%9F%A5%E6%B8%85%E5%8D%95"><span class="toc-number">1.9.1.</span> <span class="toc-text">1. 审查清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E7%94%A8%E5%B7%A5%E5%85%B7%E6%89%BE"><span class="toc-number">1.9.2.</span> <span class="toc-text">2. 用工具找</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E6%B5%8B%E8%AF%95"><span class="toc-number">1.9.3.</span> <span class="toc-text">3. 测试</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E5%92%8C%E5%87%A0%E4%B8%AA%E7%9B%B8%E5%85%B3%E6%A6%82%E5%BF%B5%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="toc-number">1.10.</span> <span class="toc-text">十、和几个相关概念的关系</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E5%8F%A5%E8%AF%9D"><span class="toc-number">1.11.</span> <span class="toc-text">一句话</span></a></li></ol></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>Recent Posts</span></div><div class="aside-list"><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/12/15/1-TOCTOU/" title="1.TOCTOU">1.TOCTOU</a><time datetime="2026-12-15T07:05:00.000Z" title="Created 2026-12-15 15:05:00">2026-12-15</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/12/15/6-VFS%E5%AF%B9%E8%B1%A1%E6%A8%A1%E5%9E%8B/" title="6.VFS对象模型">6.VFS对象模型</a><time datetime="2026-12-15T07:00:00.000Z" title="Created 2026-12-15 15:00:00">2026-12-15</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/12/01/8-%E7%9F%AD%E8%AF%BB%E4%B8%8E%E7%9F%AD%E5%86%99/" title="8.短读与短写">8.短读与短写</a><time datetime="2026-12-01T01:04:00.000Z" title="Created 2026-12-01 09:04:00">2026-12-01</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/11/30/5-%E6%96%87%E4%BB%B6%E6%9D%83%E9%99%90%E4%BD%8D%E4%B8%8Eumask/" title="5.文件权限位与umask">5.文件权限位与umask</a><time datetime="2026-11-30T07:11:00.000Z" title="Created 2026-11-30 15:11:00">2026-11-30</time></div></div><div class="aside-list-item no-cover"><div class="content"><a class="title" href="/2026/11/30/4-inode%E5%92%8Cblock/" title="4.inode和block">4.inode和block</a><time datetime="2026-11-30T03:26:00.000Z" title="Created 2026-11-30 11:26:00">2026-11-30</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By dinghai</span><span class="framework-info"><span>Framework </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 7.3.0</a><span class="footer-separator">|</span><span>Theme </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.5.4</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="Reading Mode"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="Toggle Between Light and Dark Mode"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="Toggle Between Single-column and Double-column"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="Settings"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="Table of Contents"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="Back to Top"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
